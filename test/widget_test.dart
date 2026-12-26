@@ -1,5 +1,6 @@
 import 'package:anistream_app/main.dart';
 import 'package:anistream_app/models.dart';
+import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
@@ -94,5 +95,13 @@ void main() {
 
     final same = AppUpdateInfo.fromReleaseJson(json: json, currentVersion: '2.5.0');
     expect(same, isNull);
+  });
+
+  test('buildGoogleOAuthUrl uses Google provider and custom app redirect', () {
+    final service = SupabaseService();
+    final url = service.buildGoogleOAuthUrl();
+    expect(url, contains('/auth/v1/authorize'));
+    expect(url, contains('provider=google'));
+    expect(url, contains('com.anistream.app'));
   });
 }

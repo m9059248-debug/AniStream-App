@@ -60,4 +60,20 @@ class NativeBridge {
       return null;
     }
   }
+
+  static Future<String?> getInitialAuthLink() async {
+    try {
+      return await _channel.invokeMethod<String>('getInitialAuthLink');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void setAuthCallbackHandler(void Function(String url) onCallback) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onAuthCallback' && call.arguments is String) {
+        onCallback(call.arguments as String);
+      }
+    });
+  }
 }

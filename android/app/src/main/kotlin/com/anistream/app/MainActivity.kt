@@ -17,6 +17,42 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.anistream.app/native"
+    private var methodChannel: MethodChannel? = null
+    private var pendingAuthLink: String? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        captureAuthLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractAuthLink(intent)
+        if (link != null) {
+            val ch = methodChannel
+            if (ch != null) {
+                ch.invokeMethod("onAuthCallback", link)
+            } else {
+                pendingAuthLink = link
+            }
+        }
+    }
+
+    private fun extractAuthLink(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        return if (data.scheme?.lowercase() == "com.anistream.app" &&
+            data.host?.lowercase() == "login-callback"
+        ) {
+            data.toString()
+        } else {
+            null
+        }
+    }
+
+    private fun captureAuthLink(intent: Intent?) {
+        extractAuthLink(intent)?.let { pendingAuthLink = it }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -27,9 +63,15 @@ class MainActivity : FlutterActivity() {
             AniPlayerViewFactory(flutterEngine.dartExecutor.binaryMessenger, this)
         )
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        methodChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getInitialAuthLink" -> {
+                        val link = pendingAuthLink
+                        pendingAuthLink = null
+                        result.success(link)
+                    }
                     "readPref" -> {
                         val key = call.argument<String>("key")
                         if (key == null) {

@@ -44,6 +44,9 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSignup = false;
   bool _busy = false;
+  bool _obscurePassword = true;
+  bool _messageIsSuccess = false;
+  bool _showResendVerify = false;
   String _message = '';
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
@@ -57,45 +60,218 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  void _setMessage(String text, {bool success = false, bool resend = false}) {
+    setState(() {
+      _message = text;
+      _messageIsSuccess = success;
+      _showResendVerify = resend;
+    });
+  }
+
   Future<void> _submitAuth() async {
+    final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final pass = _passwordCtrl.text;
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _message = 'Valid email address daalein.');
+
+    if (_isSignup && name.length < 2) {
+      _setMessage('Kripya apna poora naam daalein (kam se kam 2 letters).');
       return;
     }
-    if (pass.length < 6) {
-      setState(() => _message = 'Password kam se kam 6 characters ka ho.');
+    if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
+      _setMessage('Valid email address daalein.');
       return;
     }
+    if (_isSignup ? pass.length < 8 : pass.isEmpty) {
+      _setMessage(
+        _isSignup
+            ? 'Password kam se kam 8 characters ka hona chahiye.'
+            : 'Apna password daalein.',
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
       _message = '';
+      _showResendVerify = false;
     });
     try {
       if (_isSignup) {
-        final loggedIn = await widget.supabase.signUp(
-          email,
-          pass,
-          _nameCtrl.text.trim().isEmpty ? email.split('@').first : _nameCtrl.text.trim(),
-        );
+        final loggedIn = await widget.supabase.signUp(email, pass, name);
+        if (!mounted) return;
         if (!loggedIn) {
-          setState(() {
-            _isSignup = false;
-            _message = 'Email verify karke phir login karein.';
-          });
+          setState(() => _isSignup = false);
+          _setMessage(
+            'Account ban gaya! Apna email (inbox/spam) verify karke phir login karein.',
+            success: true,
+            resend: true,
+          );
           return;
         }
+        _passwordCtrl.clear();
+        _setMessage('Account ban gaya aur login ho gaya!', success: true);
       } else {
         await widget.supabase.signIn(email, pass);
+        _passwordCtrl.clear();
       }
-      _passwordCtrl.clear();
       widget.onAuthChanged();
     } catch (e) {
-      setState(() => _message = e.toString());
+      final errText = e.toString();
+      _setMessage(
+        errText,
+        resend: errText.toLowerCase().contains('verify nahi hua'),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _loginWithGoogle() async {
+    final oauthUrl = widget.supabase.buildGoogleOAuthUrl();
+    _setMessage(
+      'Browser mein Google account chunein. Return hone par automatic login ho jayega.',
+      success: true,
+    );
+    await NativeBridge.openUrl(oauthUrl);
+  }
+
+  Future<void> _resendVerification() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      _setMessage('Verification link bhejne ke liye pehle email daalein.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.supabase.resendVerificationEmail(email);
+      _setMessage(
+        'Verification email dobara bhej diya gaya! Inbox/spam check karein.',
+        success: true,
+      );
+    } catch (e) {
+      _setMessage(e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showForgotPasswordDialog() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
+    final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
+    final fill = Color(isDark ? AppConfig.surface2Dark : AppConfig.surfaceLight);
+    final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
+    final resetCtrl = TextEditingController(text: _emailCtrl.text.trim());
+    String localMsg = '';
+    bool localOk = false;
+    bool sending = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20),
+          child: GlassContainer(
+            borderRadius: 20,
+            blurSigma: 24,
+            tint: isDark
+                ? const Color(0xEC101322)
+                : Colors.white.withValues(alpha: 0.94),
+            borderColor: const Color(0xFFFF7896).withValues(alpha: 0.4),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Forgot Password?',
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Apna registered email daalein. Hum password reset link bhej denge.',
+                  style: TextStyle(color: muted, fontSize: 12.5, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                _field(
+                  resetCtrl,
+                  'Email address',
+                  fill,
+                  textColor,
+                  muted,
+                  line,
+                  keyboard: TextInputType.emailAddress,
+                ),
+                if (localMsg.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    localMsg,
+                    style: TextStyle(
+                      color: localOk
+                          ? const Color(0xFF00E676)
+                          : const Color(AppConfig.accent2),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                GlassButton(
+                  label: sending ? 'Sending...' : 'Send Reset Link',
+                  icon: Icons.email_rounded,
+                  primary: true,
+                  expand: true,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          final em = resetCtrl.text.trim();
+                          if (em.isEmpty || !em.contains('@')) {
+                            setDialogState(() {
+                              localOk = false;
+                              localMsg = 'Valid email address daalein.';
+                            });
+                            return;
+                          }
+                          setDialogState(() {
+                            sending = true;
+                            localMsg = '';
+                          });
+                          try {
+                            await widget.supabase.sendPasswordResetEmail(em);
+                            setDialogState(() {
+                              localOk = true;
+                              localMsg =
+                                  'Reset link bhej diya gaya! Apna inbox / spam folder check karein.';
+                            });
+                          } catch (e) {
+                            setDialogState(() {
+                              localOk = false;
+                              localMsg = e.toString();
+                            });
+                          } finally {
+                            setDialogState(() => sending = false);
+                          }
+                        },
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: Text('Close', style: TextStyle(color: muted)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    resetCtrl.dispose();
   }
 
   Future<void> _logout() async {
@@ -176,30 +352,148 @@ class _ProfileScreenState extends State<ProfileScreen> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      _isSignup ? 'Create AniStream Account' : 'Log in to AniStream',
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                    // Login / Sign up segmented tabs
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.black.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: line),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() {
+                                _isSignup = false;
+                                _message = '';
+                                _showResendVerify = false;
+                              }),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: !_isSignup
+                                      ? const Color(AppConfig.accent)
+                                          .withValues(alpha: 0.72)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  'Log in',
+                                  style: TextStyle(
+                                    color: !_isSignup ? Colors.white : muted,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() {
+                                _isSignup = true;
+                                _message = '';
+                                _showResendVerify = false;
+                              }),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _isSignup
+                                      ? const Color(AppConfig.accent)
+                                          .withValues(alpha: 0.72)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  'Create account',
+                                  style: TextStyle(
+                                    color: _isSignup ? Colors.white : muted,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'History sync aur comments ke liye sign in karein.',
-                      style: TextStyle(color: muted, fontSize: 12.5),
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     if (_isSignup) ...[
-                      _field(_nameCtrl, 'Name', surface, textColor, muted, line),
-                      const SizedBox(height: 8),
+                      _field(
+                        _nameCtrl,
+                        'Full Name (e.g. Rohan Sharma)',
+                        surface,
+                        textColor,
+                        muted,
+                        line,
+                      ),
+                      const SizedBox(height: 9),
                     ],
-                    _field(_emailCtrl, 'Email', surface, textColor, muted, line,
-                        keyboard: TextInputType.emailAddress),
-                    const SizedBox(height: 8),
-                    _field(_passwordCtrl, 'Password', surface, textColor, muted, line,
-                        obscure: true),
-                    const SizedBox(height: 12),
+                    _field(
+                      _emailCtrl,
+                      'Email address',
+                      surface,
+                      textColor,
+                      muted,
+                      line,
+                      keyboard: TextInputType.emailAddress,
+                    ),
+                    const SizedBox(height: 9),
+                    _field(
+                      _passwordCtrl,
+                      _isSignup
+                          ? 'Password (min 8 characters)'
+                          : 'Password',
+                      surface,
+                      textColor,
+                      muted,
+                      line,
+                      obscure: _obscurePassword,
+                      suffix: IconButton(
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_rounded
+                              : Icons.visibility_off_rounded,
+                          color: muted,
+                          size: 19,
+                        ),
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
+                      ),
+                    ),
+                    if (!_isSignup)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _showForgotPasswordDialog,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            'Forgot password?',
+                            style: TextStyle(
+                              color: Color(AppConfig.accent2),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
                     GlassButton(
                       label: _busy
                           ? 'Please wait...'
@@ -209,26 +503,119 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       onPressed: _busy ? null : _submitAuth,
                     ),
-                    const SizedBox(height: 6),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _isSignup = !_isSignup;
-                        _message = '';
-                      }),
-                      child: Text(
-                        _isSignup
-                            ? 'Already have an account? Log in'
-                            : 'New here? Create account',
-                        style: TextStyle(color: muted, fontSize: 13),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: Divider(color: line, height: 1)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            'OR',
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Expanded(child: Divider(color: line, height: 1)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // Continue with Google button
+                    Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(13),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _busy ? null : _loginWithGoogle,
+                        child: Container(
+                          height: 45,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(
+                              color: Colors.black.withValues(alpha: 0.12),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 22,
+                                height: 22,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(0xFF4285F4),
+                                    width: 1.8,
+                                  ),
+                                ),
+                                child: const Text(
+                                  'G',
+                                  style: TextStyle(
+                                    color: Color(0xFF4285F4),
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w900,
+                                    height: 1,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'Continue with Google',
+                                style: TextStyle(
+                                  color: Color(0xFF171717),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    if (_message.isNotEmpty)
-                      Text(
-                        _message,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(AppConfig.accent2),
-                          fontSize: 12.5,
+                    if (_message.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: (_messageIsSuccess
+                                  ? const Color(0xFF00E676)
+                                  : const Color(AppConfig.accent))
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: (_messageIsSuccess
+                                    ? const Color(0xFF00E676)
+                                    : const Color(AppConfig.accent))
+                                .withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          _message,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: _messageIsSuccess
+                                ? const Color(0xFF00E676)
+                                : const Color(AppConfig.accent2),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (_showResendVerify)
+                      TextButton(
+                        onPressed: _busy ? null : _resendVerification,
+                        child: const Text(
+                          'Resend verification email',
+                          style: TextStyle(
+                            color: Color(AppConfig.accent2),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                   ],
@@ -522,6 +909,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Color line, {
     bool obscure = false,
     TextInputType? keyboard,
+    Widget? suffix,
   }) {
     return TextField(
       controller: ctrl,
@@ -531,6 +919,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: TextStyle(color: muted, fontSize: 13.5),
+        suffixIcon: suffix,
         filled: true,
         fillColor: fill,
         isDense: true,

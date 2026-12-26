@@ -126,6 +126,31 @@ class SupabaseService {
     }
   }
 
+  String _friendlyAuthError(http.Response r, String fallback) {
+    final raw = _err(r, fallback);
+    final lower = raw.toLowerCase();
+    if (lower.contains('invalid login credentials')) {
+      return 'Email ya password galat hai. Agar account abhi banaya hai to pehle email verify karein.';
+    }
+    if (lower.contains('email not confirmed')) {
+      return 'Email abhi verify nahi hua hai! Apna inbox/spam folder check karein ya neeche se verification link dobara bhejein.';
+    }
+    if (lower.contains('user already registered') ||
+        lower.contains('already been registered')) {
+      return 'Yeh email pehle se registered hai! Login karein ya Forgot Password use karein.';
+    }
+    if (lower.contains('password should be at least')) {
+      return 'Password kam se kam 8 characters ka hona chahiye.';
+    }
+    if (lower.contains('rate limit') || r.statusCode == 429) {
+      return 'Bahut zyada requests ho gayi hain. Thodi der baad dobara try karein.';
+    }
+    if (lower.contains('unable to validate email') || lower.contains('invalid email')) {
+      return 'Sahi email address daalein.';
+    }
+    return raw;
+  }
+
   Future<AuthSession> signIn(String email, String password) async {
     final res = await _client.post(
       Uri.parse('$_base/auth/v1/token?grant_type=password'),
@@ -133,7 +158,8 @@ class SupabaseService {
       body: jsonEncode({'email': email.trim(), 'password': password}),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Login nahi hua'));
+      final msg = _friendlyAuthError(res, 'Login nahi hua');
+      throw AniStreamException(msg);
     }
     final session = AuthSession.fromJson(
       jsonDecode(res.body) as Map<String, dynamic>,
@@ -144,25 +170,142 @@ class SupabaseService {
   }
 
   Future<bool> signUp(String email, String password, String name) async {
+    final trimmedName = name.trim();
+    final rawUsername = trimmedName.replaceAll(RegExp(r'\s+'), '_');
+    final safeUsername = rawUsername.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '');
+    final seeds = ['Luffy', 'Zoro', 'Naruto', 'Gojo'];
+    final seed = seeds[Random().nextInt(seeds.length)];
+    final defaultAvatar = 'https://api.dicebear.com/7.x/bottts/svg?seed=$seed';
+
+    final uri = Uri.parse('$_base/auth/v1/signup').replace(
+      queryParameters: {'redirect_to': AppConfig.webProfileRedirect},
+    );
     final res = await _client.post(
-      Uri.parse('$_base/auth/v1/signup'),
+      uri,
       headers: {..._headers(), 'Content-Type': 'application/json'},
       body: jsonEncode({
         'email': email.trim(),
         'password': password,
-        'data': {'full_name': name.trim()},
+        'data': {
+          'full_name': trimmedName,
+          'name': trimmedName,
+          'username': safeUsername.length >= 3 ? safeUsername : 'user_${Random().nextInt(9999)}',
+          'bio': '',
+          'private_profile': true,
+          'avatar_url': defaultAvatar,
+        },
       }),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Account nahi bana'));
+      throw AniStreamException(_friendlyAuthError(res, 'Account nahi bana'));
     }
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+
+    // Supabase returns HTTP 200 with empty identities[] when email already exists
+    final identities = decoded['identities'];
+    if (identities is List && identities.isEmpty) {
+      throw const AniStreamException(
+        'Yeh email pehle se registered hai! Login karein ya Forgot Password dabayein.',
+      );
+    }
+
     final session = AuthSession.fromJson(decoded);
     if (session != null) {
       await _saveSession(session);
       return true;
     }
     return false; // needs email verify
+  }
+
+  Future<void> resendVerificationEmail(String email) async {
+    final res = await _client.post(
+      Uri.parse('$_base/auth/v1/resend'),
+      headers: {..._headers(), 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'type': 'signup',
+        'email': email.trim(),
+      }),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(
+        _friendlyAuthError(res, 'Verification email nahi gaya'),
+      );
+    }
+  }
+
+  Future<void> sendPasswordResetEmail(String email) async {
+    final uri = Uri.parse('$_base/auth/v1/recover').replace(
+      queryParameters: {'redirect_to': AppConfig.webProfileRedirect},
+    );
+    final res = await _client.post(
+      uri,
+      headers: {..._headers(), 'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email.trim()}),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(
+        _friendlyAuthError(res, 'Reset link nahi bheja ja saka'),
+      );
+    }
+  }
+
+  /// Builds the Supabase Google OAuth URL that redirects back into the app.
+  String buildGoogleOAuthUrl() {
+    return Uri.parse('$_base/auth/v1/authorize').replace(
+      queryParameters: {
+        'provider': 'google',
+        'redirect_to': AppConfig.authRedirectUri,
+      },
+    ).toString();
+  }
+
+  /// Completes Google OAuth from either an implicit hash callback
+  /// (`#access_token=...&refresh_token=...`) or an error callback.
+  Future<AuthSession> completeOAuthCallback(String callbackUrl) async {
+    final uri = Uri.parse(callbackUrl);
+    final fragmentParams = uri.fragment.isNotEmpty
+        ? Uri.splitQueryString(uri.fragment)
+        : <String, String>{};
+    final params = <String, String>{
+      ...uri.queryParameters,
+      ...fragmentParams,
+    };
+
+    final oauthError = params['error_description'] ?? params['error'];
+    if (oauthError != null && oauthError.isNotEmpty) {
+      throw AniStreamException('Google login fail hua: $oauthError');
+    }
+
+    final accessToken = params['access_token'];
+    final refreshToken = params['refresh_token'];
+    if (accessToken == null || accessToken.isEmpty || refreshToken == null) {
+      throw const AniStreamException(
+        'Google login token nahi mila. Dobara try karein.',
+      );
+    }
+
+    final expiresIn = int.tryParse(params['expires_in'] ?? '') ?? 3600;
+    final userRes = await _client.get(
+      Uri.parse('$_base/auth/v1/user'),
+      headers: _headers(token: accessToken),
+    );
+    if (userRes.statusCode < 200 || userRes.statusCode >= 300) {
+      throw AniStreamException(
+        _friendlyAuthError(userRes, 'Google user info nahi mili'),
+      );
+    }
+    final userMap = jsonDecode(userRes.body) as Map<String, dynamic>;
+    final session = AuthSession.fromJson({
+      'access_token': accessToken,
+      'refresh_token': refreshToken,
+      'expires_in': expiresIn,
+      'user': userMap,
+    });
+    if (session == null) {
+      throw const AniStreamException('Google login session nahi ban paaya.');
+    }
+    await _saveSession(session);
+    return session;
   }
 
   Future<void> signOut() async {
