@@ -1,0 +1,2493 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script data-cfasync="false" src="https://abscloud.org/1/174963677a6a865aff7ab48e0d386872"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#040508">
+<title>Anime Details — AniStream Hindi</title>
+<meta name="description" content="Explore anime details, episodes and Hindi dub information on AniStream Hindi.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<link id="canonicalUrl" rel="canonical" href="https://anistreamhindi.in/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AniStream Hindi">
+<meta id="ogTitle" property="og:title" content="Anime Details — AniStream Hindi">
+<meta id="ogDescription" property="og:description" content="Explore anime details and episodes on AniStream Hindi.">
+<meta id="ogUrl" property="og:url" content="https://anistreamhindi.in/">
+<meta id="ogImage" property="og:image" content="https://anistreamhindi.in/og-image.jpg">
+<meta property="og:image:secure_url" content="https://anistreamhindi.in/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta id="twitterTitle" name="twitter:title" content="Anime Details — AniStream Hindi">
+<meta id="twitterDescription" name="twitter:description" content="Explore anime details and episodes on AniStream Hindi.">
+<meta id="twitterImage" name="twitter:image" content="https://anistreamhindi.in/og-image.jpg">
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --bg:#040508;
+  --surface:#0a0c14;
+  --surface-2:#101322;
+  --card:#0d0f1a;
+  --line:rgba(255,255,255,.08);
+  --accent:#ff003c;
+  --accent2:#ff2a5f;
+  --muted:#8e94a9;
+  --gradient:linear-gradient(135deg,#ff003c,#ff2a5f);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+
+body{
+  font-family:'Plus Jakarta Sans',sans-serif;
+  background:var(--bg);
+  color:#fff;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+
+a{color:inherit;text-decoration:none}
+button,input,textarea{font:inherit;outline:none}
+
+header{
+  background:rgba(4,5,8,.94);
+  border-bottom:1px solid rgba(255,0,60,.18);
+  padding:10px 16px;
+  position:sticky;
+  top:0;
+  z-index:100;
+  backdrop-filter:blur(16px);
+}
+
+.nav{
+  max-width:1100px;
+  margin:auto;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+
+.logo{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-size:17px;
+  font-weight:900;
+}
+
+.logo-badge{
+  background:var(--gradient);
+  padding:3px 6px;
+  border-radius:5px;
+  font-size:10px;
+}
+
+.logo b{color:var(--accent)}
+
+.nav a:not(.logo){
+  font-size:12px;
+  font-weight:700;
+  color:var(--muted);
+}
+
+.container{
+  max-width:1100px;
+  margin:auto;
+  padding:14px 10px 60px;
+}
+
+.back{
+  display:inline-block;
+  color:var(--accent);
+  font-size:11.5px;
+  font-weight:800;
+  margin-bottom:10px;
+}
+
+/* HERO */
+
+.hero{
+  border-radius:10px;
+  overflow:hidden;
+  position:relative;
+  background:var(--surface);
+  border:1px solid rgba(255,0,60,.18);
+  margin-bottom:14px;
+}
+
+.hero-bg{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  opacity:.22;
+}
+
+.hero-overlay{
+  position:absolute;
+  inset:0;
+  background:linear-gradient(to top,#040508 10%,rgba(4,5,8,.78) 60%,transparent);
+}
+
+.hero-content{
+  position:relative;
+  z-index:2;
+  display:flex;
+  align-items:flex-end;
+  gap:14px;
+  padding:16px 14px;
+}
+
+.hero-thumb{
+  position:relative;
+  width:100%;
+  aspect-ratio:16/9;
+  max-height:340px;
+  background:#0d0f1a;
+  overflow:hidden;
+}
+
+.hero-thumb-bg{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  filter:blur(18px) brightness(.55);
+  transform:scale(1.15);
+}
+
+.hero-thumb-img{
+  position:relative;
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+}
+
+.poster{
+  width:105px;
+  height:155px;
+  object-fit:cover;
+  border-radius:6px;
+  background:#0d0f1a;
+  border:1px solid rgba(255,0,60,.35);
+  flex-shrink:0;
+}
+
+.info{flex:1;min-width:0}
+
+.info h1{
+  font-size:18px;
+  font-weight:800;
+  line-height:1.25;
+  margin-bottom:6px;
+}
+
+.tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px;
+  margin-bottom:6px;
+}
+
+.tag{
+  background:rgba(255,0,60,.12);
+  border:1px solid rgba(255,0,60,.35);
+  color:#ff3b68;
+  padding:2px 7px;
+  border-radius:4px;
+  font-size:9.5px;
+  font-weight:700;
+}
+
+.meta{
+  color:var(--muted);
+  font-size:11px;
+  margin:3px 0 6px;
+}
+
+.description{
+  color:#a4a9bd;
+  line-height:1.45;
+  font-size:11.5px;
+  max-height:65px;
+  overflow-y:auto;
+}
+
+/* SHARE */
+
+.share-box{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:10px 12px;
+  margin-bottom:14px;
+}
+
+.share-title{
+  color:var(--accent);
+  font-size:12.5px;
+  font-weight:800;
+  margin-bottom:8px;
+}
+
+.share-buttons{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+
+.share-btn{
+  border:none;
+  cursor:pointer;
+  color:#fff;
+  padding:6px 12px;
+  border-radius:5px;
+  font-size:11px;
+  font-weight:700;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+}
+
+.share-main{background:var(--gradient)}
+.copy-btn{background:#141728;border:1px solid var(--line)}
+.whatsapp-btn{background:#128c7e}
+.telegram-btn{background:#229ed9}
+
+.share-message{
+  color:#00e676;
+  font-size:11px;
+  margin-top:6px;
+  display:none;
+}
+
+/* SECTIONS */
+
+.section{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:14px 12px;
+  margin-bottom:14px;
+}
+
+.section h2{
+  color:var(--accent);
+  font-size:14.5px;
+  font-weight:800;
+  margin-bottom:12px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+
+/* EPISODES */
+
+@keyframes rotateEpisodeGlow{
+  0%{transform:rotate(0deg)}
+  100%{transform:rotate(360deg)}
+}
+
+.episodes{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(115px,1fr));
+  gap:10px;
+}
+
+.episode-btn{
+  position:relative;
+  border-radius:10px;
+  padding:10px 14px;
+  text-align:center;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  overflow:hidden;
+  z-index:1;
+  box-shadow:0 2px 10px rgba(0,0,0,.5);
+}
+
+.episode-btn:before{
+  content:'';
+  position:absolute;
+  top:-50%;
+  left:-50%;
+  width:200%;
+  height:200%;
+  background:conic-gradient(transparent 0deg,rgba(255,0,60,.4) 60deg,#ff003c 110deg,#fff 140deg,#ff2a5f 170deg,transparent 230deg);
+  animation:rotateEpisodeGlow 3s linear infinite;
+  z-index:-2;
+}
+
+.episode-btn:after{
+  content:'';
+  position:absolute;
+  inset:1.5px;
+  background:#0d0f1a;
+  border-radius:8px;
+  z-index:-1;
+}
+
+.ep-num{font-size:12px;font-weight:800}
+.ep-tag{font-size:9px;font-weight:800;color:#ff3b68;margin-top:3px}
+
+/* INFO PILLS */
+
+.info-pills-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+  gap:8px;
+  margin-top:8px;
+}
+
+.info-pill{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:5px;
+  padding:8px 10px;
+}
+
+.info-pill span{
+  display:block;
+  font-size:9.5px;
+  color:var(--muted);
+  text-transform:uppercase;
+  font-weight:700;
+  margin-bottom:3px;
+}
+
+.info-pill strong{font-size:12px;font-weight:800}
+
+/* TRAILER */
+
+.trailer-wrap{
+  position:relative;
+  width:100%;
+  aspect-ratio:16/9;
+  border-radius:5px;
+  overflow:hidden;
+  background:#000;
+}
+
+.trailer-wrap iframe{width:100%;height:100%;border:0}
+
+/* RELATIONS AND RECOMMENDATIONS */
+
+.relation-grid,.rec-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(135px,1fr));
+  gap:10px;
+}
+
+.rel-card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:5px;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  color:inherit;
+}
+
+.rel-thumb{
+  width:100%;
+  aspect-ratio:2/3;
+  object-fit:cover;
+  background:#07080f;
+  display:block;
+}
+
+.rel-body{
+  padding:7px 8px;
+  display:flex;
+  flex-direction:column;
+  flex:1;
+}
+
+.rel-type{
+  font-size:8.5px;
+  font-weight:800;
+  color:var(--accent);
+  text-transform:uppercase;
+}
+
+.rel-title{
+  font-size:11px;
+  font-weight:700;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  margin-top:2px;
+}
+
+.rel-meta{
+  font-size:9px;
+  color:var(--muted);
+  margin-top:2px;
+}
+
+/* CHARACTERS */
+
+.character-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+  gap:10px;
+}
+
+.char-card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:5px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:8px 10px;
+  gap:8px;
+}
+
+.char-part,.va-part{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+}
+
+.va-part{flex-direction:row-reverse;text-align:right}
+
+.actor-img{
+  width:42px;
+  height:56px;
+  object-fit:cover;
+  border-radius:4px;
+  background:#090a12;
+  flex-shrink:0;
+}
+
+.actor-text{min-width:0}
+
+.actor-name{
+  font-size:11.5px;
+  font-weight:700;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:90px;
+}
+
+.actor-sub{
+  font-size:9.5px;
+  color:var(--muted);
+  display:block;
+}
+
+/* COMMENTS */
+
+.comment-form{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:6px;
+  padding:10px;
+  margin-bottom:12px;
+}
+
+.comment-input,.comment-textarea{
+  width:100%;
+  padding:8px 12px;
+  background:#07080f;
+  border:1px solid var(--line);
+  border-radius:5px;
+  color:#fff;
+  font-size:12px;
+}
+
+.comment-textarea{
+  min-height:65px;
+  resize:vertical;
+  margin-top:6px;
+  line-height:1.5;
+}
+
+.comment-input:focus,.comment-textarea:focus{
+  border-color:var(--accent);
+}
+
+.comment-btn{
+  background:var(--gradient);
+  color:#fff;
+  border:none;
+  padding:8px 16px;
+  border-radius:5px;
+  font-size:11px;
+  font-weight:800;
+  cursor:pointer;
+  margin-top:6px;
+}
+
+.comment-btn:disabled{
+  opacity:.5;
+  cursor:not-allowed;
+}
+
+/* PROFILE IN COMMENTS */
+
+.comment-profile{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:10px;
+}
+
+.comment-profile-avatar{
+  width:42px;
+  height:42px;
+  border-radius:50%;
+  object-fit:cover;
+  background:#181b29;
+  border:2px solid var(--accent);
+  flex-shrink:0;
+}
+
+.comment-profile-name{
+  font-size:12px;
+  font-weight:800;
+}
+
+.comment-profile-status{
+  font-size:10px;
+  color:#00e676;
+  margin-top:3px;
+}
+
+.comment-login-link{
+  display:inline-block;
+  color:#ff5578;
+  font-size:12px;
+  font-weight:800;
+  margin:8px 0;
+}
+
+.comment-card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:6px;
+  padding:10px;
+  margin-bottom:8px;
+}
+
+.comment-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  margin-bottom:7px;
+}
+
+.comment-author-row{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+}
+
+.comment-avatar{
+  width:36px;
+  height:36px;
+  border-radius:50%;
+  object-fit:cover;
+  background:#181b29;
+  border:1px solid rgba(255,0,60,.4);
+  flex-shrink:0;
+}
+
+.comment-author-info{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:2px;
+}
+
+.comment-author{
+  font-weight:800;
+  color:#ff3b68;
+  font-size:11.5px;
+  overflow-wrap:anywhere;
+}
+
+.comment-member{
+  font-size:9px;
+  color:var(--muted);
+}
+
+.comment-date{
+  color:var(--muted);
+  font-size:9.5px;
+  white-space:nowrap;
+}
+
+.comment-body{
+  color:#d1d5db;
+  font-size:11.5px;
+  line-height:1.5;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+
+/* ADMIN REPLY */
+
+.admin-reply{
+  margin-top:10px;
+  margin-left:12px;
+  padding:10px;
+  background:rgba(255,0,60,.055);
+  border:1px solid rgba(255,0,60,.25);
+  border-left:3px solid var(--accent);
+  border-radius:7px;
+}
+
+.admin-reply-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-bottom:6px;
+}
+
+.admin-name{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  color:#ff5578;
+  font-size:11px;
+  font-weight:900;
+}
+
+.admin-badge{
+  display:inline-flex;
+  background:var(--gradient);
+  color:#fff;
+  padding:3px 7px;
+  border-radius:4px;
+  font-size:8px;
+  font-weight:900;
+}
+
+.admin-reply-date{
+  color:var(--muted);
+  font-size:9px;
+}
+
+.admin-reply-text{
+  color:#f0dce2;
+  font-size:11.5px;
+  line-height:1.55;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+
+.loading,.error,.empty{
+  text-align:center;
+  color:var(--muted);
+  padding:16px 8px;
+  font-size:11.5px;
+}
+
+.error{color:#ff3b68}
+
+@media(max-width:480px){
+  .hero-content{padding:12px 10px;gap:10px}
+  .poster{width:85px;height:125px}
+  .info h1{font-size:16px}
+  .share-buttons{display:grid;grid-template-columns:repeat(2,1fr)}
+  .episodes{grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:8px}
+  .character-grid{grid-template-columns:1fr}
+  .relation-grid,.rec-grid{grid-template-columns:repeat(3,1fr);gap:6px}
+  .admin-reply{margin-left:6px}
+}
+</style>
+
+<style>
+.hero-thumb-img{object-fit:contain!important;background:#08090d}
+.episode-grid{grid-template-columns:minmax(0,1fr)!important}
+.episode-grid .episode-btn{width:100%;box-sizing:border-box}
+
+/* FIX: Details page episode buttons in compact numbered tile grid */
+.episode-grid{
+  display:grid!important;
+  grid-template-columns:repeat(auto-fill,minmax(52px,60px))!important;
+  justify-content:start!important;
+  align-items:start!important;
+  gap:8px!important;
+  width:100%!important;
+}
+.episode-grid .episode-btn{
+  width:60px!important;
+  min-width:0!important;
+  min-height:58px!important;
+  box-sizing:border-box!important;
+  display:flex!important;
+  flex-direction:column!important;
+  justify-content:center!important;
+  align-items:center!important;
+  text-align:center!important;
+  padding:8px 4px!important;
+}
+.episode-btn .ep-num,.episode-btn .ep-tag{white-space:nowrap!important}
+@media(max-width:480px){
+  .episode-grid{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))!important;gap:7px!important}
+  .episode-grid .episode-btn{width:100%!important;min-height:54px!important}
+}
+
+/* FIX 2: Bada thumbnail poora dikhe, na cut ho na side me black patti */
+.hero-thumb{aspect-ratio:auto!important;max-height:none!important;height:auto!important}
+.hero-thumb-bg{display:none!important}
+.hero-thumb-img{width:100%!important;height:auto!important;object-fit:contain!important;display:block!important}
+</style>
+
+
+<style>
+/* Episode tiles: horizontal grid, exactly 12 episodes per page */
+#episodeContainer.episodes{
+  display:block!important;
+  width:100%!important;
+}
+#episodeContainer .episode-grid{
+  display:grid!important;
+  grid-template-columns:repeat(6,minmax(0,1fr))!important;
+  justify-content:start!important;
+  align-items:start!important;
+  gap:8px!important;
+  width:100%!important;
+}
+#episodeContainer .episode-grid .episode-btn{
+  width:100%!important;
+  min-width:0!important;
+  min-height:58px!important;
+  box-sizing:border-box!important;
+  display:flex!important;
+  flex-direction:column!important;
+  justify-content:center!important;
+  align-items:center!important;
+  text-align:center!important;
+  padding:8px 4px!important;
+  margin:0!important;
+}
+#episodeContainer .ep-num{font-size:12px!important;font-weight:800!important}
+#episodeContainer .ep-tag{font-size:8px!important;margin-top:3px!important;white-space:nowrap!important}
+.episode-pagination{display:flex!important;align-items:center!important;justify-content:center!important;gap:10px!important;flex-wrap:wrap!important;margin-top:14px!important}
+.ep-page-btn{background:#151a27!important;color:#fff!important;border:1px solid #ff2a5f!important;border-radius:6px!important;padding:9px 14px!important;font-weight:700!important}
+.ep-page-btn:disabled{opacity:.4!important}
+.ep-page-label{font-size:11px!important;color:#aaa!important}
+@media(max-width:480px){
+ #episodeContainer .episode-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:7px!important}
+ #episodeContainer .episode-grid .episode-btn{min-height:54px!important}
+}
+</style>
+
+<style id="anistream-glass-ui">
+/* AniStream Full Glass UI refresh - admin and index intentionally excluded */
+:root{--glass-bg:rgba(16,18,30,.58);--glass-panel:rgba(24,25,42,.56);--glass-border:rgba(255,255,255,.15);--glass-shadow:0 12px 36px rgba(0,0,0,.32);--glass-blur:blur(16px)}
+body{background:radial-gradient(ellipse at 12% 0%,rgba(255,0,60,.13),transparent 36%),radial-gradient(ellipse at 90% 25%,rgba(99,55,180,.12),transparent 34%),#07080d!important}
+header,nav,.navbar,.topbar,.header,.hero,.hero-card,.banner,.search-box,.search-wrap,.filter-box,.filter-panel,.telegram-card,.telegram-banner,.section,.card,.anime-card,.episode-card,.episode-item,.modal,.popup,.profile-card,.login-card,.auth-card,.player-wrap,.video-container,.comment-box,.comment-item,.tab-bar,.tabs,.chip,.genre-chip,.language-chip,select,input,textarea,button,.btn,a.btn{backdrop-filter:blur(16px) saturate(145%);-webkit-backdrop-filter:blur(16px) saturate(145%)}
+header,nav,.navbar,.topbar,.header,.hero,.hero-card,.banner,.search-box,.search-wrap,.filter-box,.filter-panel,.telegram-card,.telegram-banner,.section,.card,.anime-card,.episode-card,.episode-item,.modal,.popup,.profile-card,.login-card,.auth-card,.player-wrap,.video-container,.comment-box,.comment-item,.tabs{background:rgba(15,17,29,.58)!important;border:1px solid var(--glass-border)!important;box-shadow:var(--glass-shadow);border-radius:18px}
+button,.btn,a.btn,.chip,.genre-chip,.language-chip{border:1px solid rgba(255,255,255,.18)!important;border-radius:12px!important;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+button:hover,.btn:hover,a.btn:hover,.chip:hover,.genre-chip:hover,.language-chip:hover{border-color:rgba(255,35,85,.55)!important;transform:translateY(-1px)}
+input,textarea,select{background:rgba(9,11,19,.62)!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:13px!important;color:#f5f6fa!important}
+img{border-radius:12px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+<script src="/theme.js"></script>
+</head>
+
+<body>
+
+<header>
+  <div class="nav">
+    <a href="/" class="logo">
+      <span class="logo-badge">PRO</span>
+      <span>Ani<b>Stream</b></span>
+    </a>
+    <div><a href="/">Home</a></div>
+  </div>
+</header>
+
+<div class="container">
+
+  <a href="/" class="back">‹ Back to Home</a>
+
+  <div id="animeContainer">
+    <div class="loading">Anime details load ho rahe hain...</div>
+  </div>
+
+  <div class="details-action-row glass-details-actions">
+    <button class="share-btn share-main glass-action-share" onclick="shareAnime()" aria-label="Share anime">↗ Share</button>
+    <button class="share-btn glass-action-watch" onclick="document.getElementById('episodeContainer')?.scrollIntoView({behavior:'smooth',block:'start'})">▶ Watch Episode</button>
+    <div id="shareMessage" class="share-message">Link copied successfully!</div>
+    <div hidden><a id="whatsappShare"></a><a id="telegramShare"></a></div>
+  </div>
+
+  <div class="section">
+    <h2>📺 Select Episode</h2>
+    <div id="zipPackagesDetails" style="display:none;margin-bottom:14px"></div>
+    <div id="episodeContainer" class="episodes">
+      <div class="loading">Episodes load ho rahe hain...</div>
+    </div>
+  </div>
+
+  <div class="section" id="trailerSection" style="display:none;">
+    <h2>🎬 Official Trailer</h2>
+    <div class="trailer-wrap" id="trailerWrap"></div>
+  </div>
+
+  <div class="section" id="metaSection" style="display:none;">
+    <h2>ℹ️ Complete Anime Overview & Metrics</h2>
+    <div class="info-pills-grid" id="infoPillsGrid"></div>
+  </div>
+
+  <div class="section" id="relationSection" style="display:none;">
+    <h2>🔗 Anime Franchise (Sequels & Prequels)</h2>
+    <div class="relation-grid" id="relationGrid"></div>
+  </div>
+
+  <div class="section" id="castSection">
+    <h2>🎭 Characters & Voice Cast</h2>
+    <div id="characterGrid" class="character-grid">
+      <div class="loading">Characters & Voice Cast load ho rahe hain...</div>
+    </div>
+  </div>
+
+  <div class="section" id="recSection" style="display:none;">
+    <h2>✨ Recommended on AniStream</h2>
+    <div class="rec-grid" id="recGrid"></div>
+  </div>
+
+  <!-- PROFILE CONNECTED COMMENTS -->
+
+  <div class="section">
+    <h2>💬 Comments</h2>
+
+    <div class="comment-form">
+
+      <div id="commentProfileInfo">
+        <div class="loading">Profile loading...</div>
+      </div>
+
+      <textarea
+        id="commentTextInput"
+        class="comment-textarea"
+        placeholder="Apna comment likhein..."
+        maxlength="500">
+      </textarea>
+
+      <button
+        type="button"
+        class="comment-btn"
+        id="postCommentButton"
+        onclick="postComment()">
+        Post Comment
+      </button>
+
+      <div id="commentPostMessage" style="font-size:11px;margin-top:5px;"></div>
+    </div>
+
+    <div id="commentsContainer">
+      <div class="loading">Comments load ho rahe hain...</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ===================================
+   SUPABASE CONFIGURATION
+=================================== */
+
+const SUPABASE_URL =
+  "https://gmacsiymybvfcxydvkla.supabase.co";
+
+const SUPABASE_PUBLISHABLE_KEY =
+  "sb_publishable_Li6BRvLN87cvF8zghHQCxw_STmBDeGF";
+
+const ADSTERRA_SMARTLINK = "https://asiafilm.org/4/c4e2f924de8d1d1d097f830161c473fb";
+
+const supabaseClient = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
+const params = new URLSearchParams(window.location.search);
+const routeSlug = window.location.pathname.match(/^\/anime\/([^/]+)\/?$/i)?.[1] || "";
+const animeId = window.ANISTREAM_ROUTE_ANIME_ID || params.get("id");
+
+function getAnimeSlug(anime){
+  const source=String(anime?.anime_id||anime?.id||anime?.title||"");
+  return source.normalize("NFKD").replace(/[\u0300-\u036f]/g,"")
+    .toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"") || "anime";
+}
+function getAnimeDetailsUrl(anime){return "/anime/"+encodeURIComponent(getAnimeSlug(anime))+"/";}
+
+let dbAnimeList = [];
+
+let currentAuthUser = null;
+let currentCommentProfile = null;
+let authListenerRegistered = false;
+
+const animeContainer = document.getElementById("animeContainer");
+const episodeContainer = document.getElementById("episodeContainer");
+const commentsContainer = document.getElementById("commentsContainer");
+const shareMessage = document.getElementById("shareMessage");
+const whatsappShare = document.getElementById("whatsappShare");
+const telegramShare = document.getElementById("telegramShare");
+const commentProfileInfo = document.getElementById("commentProfileInfo");
+const postCommentButton = document.getElementById("postCommentButton");
+
+/* ===================================
+   COMMON HELPERS
+=================================== */
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g,"&amp;")
+    .replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;")
+    .replace(/'/g,"&#039;");
+}
+
+function formatDate(dateValue,includeTime=false) {
+  if (!dateValue) return "";
+
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toLocaleString("en-IN",includeTime
+    ? {
+        day:"numeric",
+        month:"short",
+        year:"numeric",
+        hour:"2-digit",
+        minute:"2-digit"
+      }
+    : {
+        day:"numeric",
+        month:"short",
+        year:"numeric"
+      }
+  );
+}
+
+/* ===================================
+   PROFILE SYSTEM
+=================================== */
+
+/*
+  Existing profile.js system:
+  username
+  full_name
+  avatar_path
+  avatar_url
+  picture (Google)
+*/
+
+function getProfileDetails(user) {
+  const meta = user?.user_metadata || {};
+
+  const name =
+    meta.username ||
+    meta.full_name ||
+    meta.name ||
+    user?.email?.split("@")[0] ||
+    "AniStream User";
+
+  return {
+    name:String(name).trim(),
+    avatarPath:meta.avatar_path || "",
+    avatarUrl:meta.avatar_url || meta.picture || ""
+  };
+}
+
+/* DEFAULT AVATAR */
+
+function getAvatarFallback(name) {
+  const letter = String(name || "U")
+    .trim()
+    .charAt(0)
+    .toUpperCase() || "U";
+
+  return "data:image/svg+xml," + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80">
+      <rect width="100%" height="100%" rx="40" fill="#181b29"/>
+      <text x="50%" y="55%" text-anchor="middle"
+        dominant-baseline="middle"
+        font-size="34" font-weight="bold"
+        fill="#ff3b68">${letter}</text>
+    </svg>
+  `);
+}
+
+/* GET USER PROFILE PHOTO */
+
+async function getCommentAvatar(path,externalUrl) {
+
+  if (path) {
+    const {data,error} = await supabaseClient
+      .storage
+      .from("avatars")
+      .createSignedUrl(path,3600);
+
+    if (!error && data?.signedUrl) {
+      return data.signedUrl;
+    }
+
+    // Public bucket fallback
+
+    const {data:publicData} = supabaseClient
+      .storage
+      .from("avatars")
+      .getPublicUrl(path);
+
+    if (publicData?.publicUrl) {
+      return publicData.publicUrl;
+    }
+  }
+
+  return externalUrl || "";
+}
+
+/* LOAD CURRENT USER PROFILE */
+
+async function refreshCommentProfile(user) {
+
+  currentAuthUser = user || null;
+  currentCommentProfile = null;
+
+  if (!user) {
+
+    commentProfileInfo.innerHTML = `
+      <div style="font-size:12px;color:#aaa;">
+        Comment karne ke liye login karein.
+      </div>
+
+      <a class="comment-login-link" href="/profile.html">
+        🔐 Login / Create Account →
+      </a>
+    `;
+
+    postCommentButton.disabled = true;
+    return;
+  }
+
+  const profile = getProfileDetails(user);
+
+  const avatar = await getCommentAvatar(
+    profile.avatarPath,
+    profile.avatarUrl
+  );
+
+  // Avoid showing an old profile after an account switch.
+
+  if (currentAuthUser?.id !== user.id) return;
+
+  currentCommentProfile = profile;
+
+  const fallback = getAvatarFallback(profile.name);
+
+  commentProfileInfo.innerHTML = `
+    <div class="comment-profile">
+
+      <img
+        class="comment-profile-avatar"
+        src="${escapeHtml(avatar || fallback)}"
+        onerror="this.onerror=null;this.src='${fallback}'"
+        alt="Profile Photo">
+
+      <div>
+        <div class="comment-profile-name">
+          ${escapeHtml(profile.name)}
+        </div>
+
+        <div class="comment-profile-status">
+          ✓ Logged in
+        </div>
+      </div>
+
+    </div>
+  `;
+
+  postCommentButton.disabled = false;
+}
+
+/* INITIAL AUTH CHECK */
+
+async function initCommentAuth() {
+
+  const {data,error} = await supabaseClient.auth.getUser();
+
+  if (error) {
+    console.error("Auth error:",error);
+  }
+
+  await refreshCommentProfile(data?.user || null);
+
+  if (!authListenerRegistered) {
+
+    authListenerRegistered = true;
+
+    supabaseClient.auth.onAuthStateChange(
+      (event,session) => {
+
+        // Refresh profile after login/logout/account changes.
+
+        refreshCommentProfile(session?.user || null);
+
+      }
+    );
+  }
+}
+
+/* ===================================
+   SHARE SYSTEM
+=================================== */
+
+function getAnimeShareLink() {
+  return window.location.href;
+}
+
+function updateShareLinks() {
+
+  const shareUrl = getAnimeShareLink();
+
+  const shareText =
+    "Watch " + (document.title || "Anime") + " on AniStream";
+
+  whatsappShare.href =
+    "https://wa.me/?text=" +
+    encodeURIComponent(shareText + "\n\n" + shareUrl);
+
+  telegramShare.href =
+    "https://t.me/share/url?url=" +
+    encodeURIComponent(shareUrl) +
+    "&text=" +
+    encodeURIComponent(shareText);
+}
+
+async function shareAnime() {
+
+  const shareUrl = getAnimeShareLink();
+
+  if (navigator.share) {
+
+    try {
+      await navigator.share({
+        title:document.title || "AniStream",
+        text:"Watch this anime on AniStream",
+        url:shareUrl
+      });
+    } catch(e) {}
+
+  } else {
+
+    copyAnimeLink();
+
+  }
+}
+
+async function copyAnimeLink() {
+
+  const shareUrl = getAnimeShareLink();
+
+  try {
+
+    await navigator.clipboard.writeText(shareUrl);
+    showShareMessage("✅ Link copied!");
+
+  } catch {
+
+    const textArea = document.createElement("textarea");
+
+    textArea.value = shareUrl;
+    document.body.appendChild(textArea);
+    textArea.select();
+
+    document.execCommand("copy");
+    textArea.remove();
+
+    showShareMessage("✅ Link copied!");
+
+  }
+}
+
+function showShareMessage(message) {
+
+  shareMessage.innerText = message;
+  shareMessage.style.display = "block";
+
+  setTimeout(() => {
+    shareMessage.style.display = "none";
+  },2000);
+}
+
+/* ===================================
+   ANIME MATCHING
+=================================== */
+
+function normalizeTitle(t) {
+
+  return String(t || "")
+    .toLowerCase()
+    .replace(/\b(hindi\s*dub|hindi|dub|sub|dual\s*audio|multi\s*audio|season\s*\d+|s\d+|part\s*\d+|movie|the\s*movie)\b/gi,"")
+    .replace(/[^a-z0-9]/gi,"")
+    .trim();
+}
+
+function findDbMatch(targetTitle,list) {
+
+  const normTarget = normalizeTitle(targetTitle);
+
+  if (!normTarget || normTarget.length < 3) return null;
+
+  return list.find(a => {
+
+    const normA = normalizeTitle(a.title);
+
+    return normA &&
+      (
+        normA === normTarget ||
+        normA.includes(normTarget) ||
+        normTarget.includes(normA)
+      );
+
+  });
+}
+
+/* ===================================
+   LOAD ANIME
+=================================== */
+
+async function loadAnime() {
+
+  if (!animeId) {
+
+    animeContainer.innerHTML =
+      '<div class="error">❌ Anime ID nahi mila.</div>';
+
+    episodeContainer.innerHTML =
+      '<div class="empty">Anime select karo.</div>';
+
+    commentsContainer.innerHTML =
+      '<div class="empty">Comments unavailable.</div>';
+
+    return;
+  }
+
+  const [currentRes,allRes] = await Promise.all([
+
+    supabaseClient
+      .from("anime")
+      .select("*")
+      .eq("anime_id",animeId)
+      .maybeSingle(),
+
+    supabaseClient
+      .from("anime")
+      .select("anime_id,id,title,thumbnail_url,genre,season,status")
+
+  ]);
+
+  if (currentRes.error || !currentRes.data) {
+
+    console.error("Anime loading error:",currentRes.error);
+
+    animeContainer.innerHTML =
+      '<div class="error">❌ Anime nahi mila ya database load failed.</div>';
+
+    return;
+  }
+
+  const currentAnime = currentRes.data;
+
+  dbAnimeList = allRes.data || [];
+
+  renderAnime(currentAnime);
+
+  isMovieAnime=/movie/i.test((currentAnime.season||"")+" "+(currentAnime.genre||""));
+  loadEpisodes(currentAnime.anime_id);
+
+  loadComments(currentAnime.anime_id);
+
+  fetchAllAnimeDetails(currentAnime);
+}
+
+/* ===================================
+   RENDER ANIME
+=================================== */
+
+function renderAnime(anime) {
+
+  const genres = anime.genre
+    ? anime.genre.split(",").map(g => g.trim()).filter(Boolean)
+    : [];
+
+  let tags = "";
+
+  genres.forEach(genre => {
+    tags += `<span class="tag">${escapeHtml(genre)}</span>`;
+  });
+
+  if (anime.language) {
+    tags += `<span class="tag">${escapeHtml(anime.language)}</span>`;
+  }
+
+  if (anime.status) {
+    tags += `<span class="tag">${escapeHtml(anime.status)}</span>`;
+  }
+
+  const pageTitle = (anime.title || "Anime") + " Hindi Dub, Episodes & Details — AniStream Hindi";
+  const pageDescription = String(anime.description || ("Explore " + (anime.title || "this anime") + " details, episodes and available languages on AniStream Hindi."))
+    .replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,155);
+  const canonical = "https://anistreamhindi.in" + getAnimeDetailsUrl(anime);
+  document.title = pageTitle;
+  document.querySelector('meta[name="description"]')?.setAttribute("content",pageDescription);
+  document.getElementById("canonicalUrl")?.setAttribute("href",canonical);
+  document.getElementById("ogTitle")?.setAttribute("content",pageTitle);
+  document.getElementById("ogDescription")?.setAttribute("content",pageDescription);
+  document.getElementById("ogUrl")?.setAttribute("content",canonical);
+  document.getElementById("twitterTitle")?.setAttribute("content",pageTitle);
+  document.getElementById("twitterDescription")?.setAttribute("content",pageDescription);
+
+  // Prefer the exact thumbnail selected for this anime; use its banner only as fallback.
+  const shareImage = anime.thumbnail_url || anime.banner_url || "https://anistreamhindi.in/og-image.jpg";
+  document.getElementById("ogImage")?.setAttribute("content",shareImage);
+  document.querySelector('meta[property="og:image:secure_url"]')?.setAttribute("content",shareImage);
+  document.getElementById("twitterImage")?.setAttribute("content",shareImage);
+
+  animeContainer.innerHTML = `
+
+    <div class="hero${anime.banner_url ? " has-thumb" : ""}">
+
+      ${anime.banner_url
+        ? `<div class="hero-thumb"><img class="hero-thumb-bg" src="${escapeHtml(anime.banner_url)}" alt="" aria-hidden="true"><img class="hero-thumb-img" src="${escapeHtml(anime.banner_url)}" alt="${escapeHtml(anime.title)}" onerror="this.closest('.hero').classList.remove('has-thumb');this.parentElement.remove()"></div>`
+        : '<div class="hero-overlay"></div>'}
+
+      <div class="hero-content">
+
+        ${anime.thumbnail_url
+          ? `<img class="poster" src="${escapeHtml(anime.thumbnail_url)}" alt="${escapeHtml(anime.title)}" onerror="this.style.display='none'">`
+          : ""}
+
+        <div class="info">
+
+          <h1>${escapeHtml(anime.title)}</h1>
+
+          <div class="tags">${tags}</div>
+
+          ${anime.season
+            ? `<div class="meta">Format: ${escapeHtml(anime.season)}</div>`
+            : ""}
+
+          <div class="description">
+            ${escapeHtml(anime.description || "Description available nahi hai.")}
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+
+  `;
+
+  updateShareLinks();
+}
+
+/* ===================================
+   LOAD EPISODES
+=================================== */
+
+async function loadZipPackagesDetails(targetAnimeId){
+  const wrap=document.getElementById("zipPackagesDetails");
+  if(!wrap)return;
+  try{
+    const {data,error}=await supabaseClient.from("zip_packages")
+      .select("package_name,start_episode,end_episode,stream_url,download_url")
+      .eq("anime_id",String(targetAnimeId))
+      .order("start_episode",{ascending:true});
+    if(error)throw error;
+    if(!data?.length){wrap.style.display="none";return;}
+    wrap.style.display="block";wrap.innerHTML="";
+    const heading=document.createElement("h3");
+    heading.textContent="📦 ZIP Episode Packages";
+    heading.style.cssText="font-size:13px;color:#ff527d;margin:0 0 9px";
+    wrap.appendChild(heading);
+    data.forEach(pkg=>{
+      const card=document.createElement("div");
+      card.style.cssText="background:#0d0f1a;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:11px;margin-bottom:8px";
+      const title=document.createElement("div");title.style.cssText="font-size:12px;font-weight:800;margin-bottom:4px";title.textContent=pkg.package_name||"ZIP Episode Package";
+      const range=document.createElement("div");range.style.cssText="font-size:10px;color:#8e94a9;margin-bottom:9px";range.textContent=`Episodes ${pkg.start_episode}–${pkg.end_episode}`;
+      const actions=document.createElement("div");actions.style.cssText="display:flex;gap:7px;flex-wrap:wrap";
+      if(pkg.stream_url){const a=document.createElement("a");a.className="share-btn share-main";a.href=pkg.stream_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="▶ Stream ZIP";actions.appendChild(a);}
+      if(pkg.download_url){const a=document.createElement("a");a.className="share-btn copy-btn";a.href=ADSTERRA_SMARTLINK;a.target="_blank";a.rel="noopener noreferrer";a.textContent="⬇ Download ZIP";actions.appendChild(a);}
+      card.append(title,range,actions);wrap.appendChild(card);
+    });
+  }catch(error){console.warn("ZIP packages not available:",error.message);wrap.style.display="none";}
+}
+
+/* ===================================
+   LOAD EPISODES
+=================================== */
+
+let isMovieAnime=false;
+
+async function loadEpisodes(targetAnimeId) {
+  loadZipPackagesDetails(targetAnimeId);
+  episodeContainer.innerHTML = '<div class="loading">Loading episodes...</div>';
+
+  // Fetch both old normal episodes and newer language-episode records.
+  const [normalRes, languageRes] = await Promise.all([
+    supabaseClient.from("episodes").select("*").eq("anime_id", targetAnimeId).order("episode_number", {ascending:true}),
+    supabaseClient.from("language_episodes").select("*").eq("anime_id", targetAnimeId).order("season_number").order("episode_number")
+  ]);
+
+  const normalRows = normalRes.data || [];
+  const languageRows = languageRes.data || [];
+  const merged = [];
+  const seen = new Set();
+
+  // Keep legacy episode rows; language rows add missing episodes and audio metadata.
+  [...normalRows.map(ep => ({...ep, _source:"episodes"})),
+   ...languageRows.map(ep => ({...ep, _source:"language_episodes"}))]
+    .sort((a,b) => Number(a.season_number || 1)-Number(b.season_number || 1) ||
+                    Number(a.episode_number)-Number(b.episode_number))
+    .forEach(ep => {
+      const lang = String(ep.language || "Hindi").trim().toLowerCase();
+      const key = `${Number(ep.season_number || 1)}|${Number(ep.episode_number)}|${lang}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(ep);
+    });
+
+  if (!merged.length) {
+    episodeContainer.innerHTML = '<div class="empty">Abhi koi episode available nahi hai.</div>';
+    return;
+  }
+
+  episodeContainer.innerHTML = "";
+  const pageSize = 12;
+  let currentPage = 1;
+  const totalPages = Math.ceil(merged.length / pageSize);
+
+  const list = document.createElement("div");
+  list.className = "episode-grid";
+
+  const pager = document.createElement("div");
+  pager.className = "episode-pagination";
+
+  function renderEpisodePage() {
+    list.innerHTML = "";
+    const first = (currentPage - 1) * pageSize;
+    merged.slice(first, first + pageSize).forEach(ep => {
+      const a = document.createElement("a");
+      a.className = "episode-btn";
+      const lang = ep.language || "Hindi";
+      const season = Number(ep.season_number || 1);
+      a.href = `/watch.html?id=${encodeURIComponent(targetAnimeId)}&episode=${encodeURIComponent(ep.episode_number)}${ep._source === "language_episodes" ? `&language=${encodeURIComponent(lang)}&season=${season}` : ""}`;
+      a.innerHTML = `<span class="ep-num">${isMovieAnime?"MOVIE "+escapeHtml(String(ep.episode_number)):"EP "+escapeHtml(String(ep.episode_number).padStart(2,"0"))}</span>`;
+      list.appendChild(a);
+    });
+    pager.innerHTML = `
+      <button type="button" class="ep-page-btn" ${currentPage===1?"disabled":""}>‹ Previous</button>
+      <span class="ep-page-label">Page ${currentPage} / ${totalPages} · ${merged.length} ${isMovieAnime?"Movies":"Episodes"}</span>
+      <button type="button" class="ep-page-btn" ${currentPage===totalPages?"disabled":""}>Next ›</button>`;
+    pager.querySelectorAll("button")[0].onclick = () => { if(currentPage>1){currentPage--;renderEpisodePage();}};
+    pager.querySelectorAll("button")[1].onclick = () => { if(currentPage<totalPages){currentPage++;renderEpisodePage();}};
+  }
+
+  episodeContainer.appendChild(list);
+  episodeContainer.appendChild(pager);
+  renderEpisodePage();
+}
+
+/* ===================================
+   ANILIST SEARCH
+=================================== */
+
+function cleanSearchQuery(title) {
+
+  if (!title) return "";
+
+  return String(title)
+    .replace(/\b(hindi\s*dub|hindi|dub|sub|dual\s*audio|multi\s*audio|season\s*\d+|s\d+|part\s*\d+)\b/gi,"")
+    .replace(/\[.*?\]|\(.*?\)/g,"")
+    .replace(/[:\-–—]/g," ")
+    .replace(/\s+/g," ")
+    .trim();
+}
+
+async function queryAniListFull(searchTerm) {
+
+  const query = `
+
+    query ($search: String) {
+
+      Media(search: $search, type: ANIME, isAdult: false) {
+
+        id
+        averageScore
+        source
+        status
+        season
+        seasonYear
+        episodes
+        duration
+        favourites
+
+        startDate { year month day }
+        endDate { year month day }
+
+        studios(isMain: true) {
+          nodes { name }
+        }
+
+        trailer {
+          id
+          site
+        }
+
+        relations {
+
+          edges {
+
+            relationType
+
+            node {
+              id
+              title { english romaji }
+              coverImage { medium }
+              format
+              status
+            }
+
+          }
+
+        }
+
+        recommendations(perPage: 12, sort: RATING_DESC) {
+
+          nodes {
+
+            mediaRecommendation {
+              id
+              title { english romaji }
+              coverImage { medium }
+              averageScore
+            }
+
+          }
+
+        }
+
+        characters(sort: [ROLE, RELEVANCE], perPage: 8) {
+
+          edges {
+
+            role
+
+            node {
+              name { full }
+              image { medium }
+            }
+
+            voiceActors(sort: RELEVANCE) {
+              name { full }
+              image { medium }
+              languageV2
+            }
+
+          }
+
+        }
+
+      }
+
+    }
+
+  `;
+
+  const controller = new AbortController();
+
+  const timer = setTimeout(() => controller.abort(),7000);
+
+  try {
+
+    const res = await fetch("https://graphql.anilist.co",{
+
+      method:"POST",
+
+      headers:{
+        "Content-Type":"application/json",
+        "Accept":"application/json"
+      },
+
+      body:JSON.stringify({
+        query,
+        variables:{search:searchTerm}
+      }),
+
+      signal:controller.signal
+
+    });
+
+    clearTimeout(timer);
+
+    if (!res.ok) return null;
+
+    const json = await res.json();
+
+    return json.data?.Media || null;
+
+  } catch(e) {
+
+    clearTimeout(timer);
+
+    return null;
+
+  }
+}
+
+/* ===================================
+   FETCH ANIME DETAILS
+=================================== */
+
+async function fetchAllAnimeDetails(currentAnime) {
+
+  const clean =
+    cleanSearchQuery(currentAnime.title) || currentAnime.title;
+
+  let media = await queryAniListFull(clean);
+
+  if (!media) {
+
+    const words = clean.split(" ");
+
+    if (words.length > 4) {
+      media = await queryAniListFull(words.slice(0,4).join(" "));
+    }
+
+  }
+
+  /* TRAILER */
+
+  if (
+    media &&
+    media.trailer &&
+    media.trailer.site === "youtube" &&
+    media.trailer.id
+  ) {
+
+    const trailerSection =
+      document.getElementById("trailerSection");
+
+    const trailerWrap =
+      document.getElementById("trailerWrap");
+
+    trailerWrap.innerHTML = `
+
+      <iframe
+        src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(media.trailer.id)}?rel=0"
+        allowfullscreen
+        loading="lazy">
+      </iframe>
+
+    `;
+
+    trailerSection.style.display = "block";
+  }
+
+  /* METRICS */
+
+  if (media) {
+
+    const metaSection =
+      document.getElementById("metaSection");
+
+    const pillsGrid =
+      document.getElementById("infoPillsGrid");
+
+    const studio =
+      media.studios?.nodes?.[0]?.name || "N/A";
+
+    const score = media.averageScore
+      ? `⭐ ${(media.averageScore / 10).toFixed(1)} / 10`
+      : "N/A";
+
+    const source = media.source
+      ? media.source.replace(/_/g," ")
+      : "N/A";
+
+    const status = media.status
+      ? media.status.replace(/_/g," ")
+      : "Ongoing";
+
+    const eps = media.episodes
+      ? `${media.episodes} Ep`
+      : "TBA";
+
+    const duration = media.duration
+      ? `${media.duration} Mins / Ep`
+      : "N/A";
+
+    const airedSeason = media.season
+      ? `${media.season} ${media.seasonYear || ""}`
+      : (media.seasonYear || "N/A");
+
+    let dateStr = "N/A";
+
+    if (media.startDate?.year) {
+
+      dateStr =
+        `${media.startDate.day || 1}/${media.startDate.month || 1}/${media.startDate.year}`;
+
+    }
+
+    pillsGrid.innerHTML = `
+
+      <div class="info-pill">
+        <span>Rating / Score</span>
+        <strong>${escapeHtml(score)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Total Episodes</span>
+        <strong>${escapeHtml(eps)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Duration</span>
+        <strong>${escapeHtml(duration)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Airing Season</span>
+        <strong>${escapeHtml(airedSeason)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Start Date</span>
+        <strong>${escapeHtml(dateStr)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Studio</span>
+        <strong>${escapeHtml(studio)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Source</span>
+        <strong>${escapeHtml(source)}</strong>
+      </div>
+
+      <div class="info-pill">
+        <span>Status</span>
+        <strong>${escapeHtml(status)}</strong>
+      </div>
+
+    `;
+
+    metaSection.style.display = "block";
+  }
+
+  /* RELATIONS */
+
+  const otherDbAnime = dbAnimeList.filter(
+    a => String(a.anime_id || a.id) !== String(currentAnime.anime_id)
+  );
+
+  if (media && media.relations?.edges?.length) {
+
+    const relationSection =
+      document.getElementById("relationSection");
+
+    const relationGrid =
+      document.getElementById("relationGrid");
+
+    relationGrid.innerHTML = "";
+
+    let relCount = 0;
+
+    media.relations.edges.forEach(edge => {
+
+      const relNode = edge.node;
+
+      const relTitle =
+        relNode.title?.english ||
+        relNode.title?.romaji ||
+        "Related Anime";
+
+      const matchedInDb =
+        findDbMatch(relTitle,otherDbAnime);
+
+      const card =
+        document.createElement(matchedInDb ? "a" : "div");
+
+      card.className = "rel-card";
+
+      if (matchedInDb) {
+
+        card.href =
+          getAnimeDetailsUrl(matchedInDb);
+
+      }
+
+      card.innerHTML = `
+
+        <img
+          class="rel-thumb"
+          src="${escapeHtml(matchedInDb?.thumbnail_url || relNode.coverImage?.medium || '')}"
+          alt="${escapeHtml(relTitle)}"
+          onerror="this.style.opacity='0.2'">
+
+        <div class="rel-body">
+
+          <div class="rel-type">
+            ${escapeHtml(edge.relationType.replace(/_/g," "))}
+          </div>
+
+          <div class="rel-title" title="${escapeHtml(relTitle)}">
+            ${escapeHtml(relTitle)}
+          </div>
+
+          ${matchedInDb
+            ? `<div class="rel-meta" style="color:#00e676;">▶ Watch on AniStream</div>`
+            : ""}
+
+        </div>
+
+      `;
+
+      relationGrid.appendChild(card);
+
+      relCount++;
+
+    });
+
+    if (relCount > 0) {
+      relationSection.style.display = "block";
+    }
+
+  }
+
+  /* CHARACTERS */
+
+  const castGrid =
+    document.getElementById("characterGrid");
+
+  const edges =
+    media?.characters?.edges || [];
+
+  if (edges.length) {
+
+    castGrid.innerHTML = "";
+
+    edges.forEach(edge => {
+
+      const char = edge.node;
+
+      const roleText =
+        edge.role === "MAIN" ? "Main" : "Supporting";
+
+      const vas = edge.voiceActors || [];
+
+      const va =
+        vas.find(v => v.languageV2 === "Japanese") ||
+        vas[0] ||
+        null;
+
+      const card = document.createElement("div");
+
+      card.className = "char-card";
+
+      card.innerHTML = `
+
+        <div class="char-part">
+
+          <img
+            src="${escapeHtml(char.image?.medium || '')}"
+            class="actor-img"
+            alt="${escapeHtml(char.name?.full)}"
+            onerror="this.style.opacity='0.2'">
+
+          <div class="actor-text">
+
+            <div class="actor-name" title="${escapeHtml(char.name?.full)}">
+              ${escapeHtml(char.name?.full)}
+            </div>
+
+            <span class="actor-sub">
+              ${escapeHtml(roleText)}
+            </span>
+
+          </div>
+
+        </div>
+
+        ${va ? `
+
+          <div class="va-part">
+
+            <img
+              src="${escapeHtml(va.image?.medium || '')}"
+              class="actor-img"
+              alt="${escapeHtml(va.name?.full)}"
+              onerror="this.style.opacity='0.2'">
+
+            <div class="actor-text">
+
+              <div class="actor-name" title="${escapeHtml(va.name?.full)}">
+                ${escapeHtml(va.name?.full)}
+              </div>
+
+              <span class="actor-sub">
+                🎙️ ${escapeHtml(va.languageV2 || "Voice")}
+              </span>
+
+            </div>
+
+          </div>
+
+        ` : ""}
+
+      `;
+
+      castGrid.appendChild(card);
+
+    });
+
+  } else {
+
+    castGrid.innerHTML =
+      '<div class="empty">Koi character information available nahi hai.</div>';
+
+  }
+
+  renderSmartDatabaseRecommendations(
+    currentAnime,
+    media?.recommendations?.nodes || []
+  );
+
+}
+
+/* ===================================
+   SMART RECOMMENDATIONS
+=================================== */
+
+function renderSmartDatabaseRecommendations(
+  currentAnime,
+  aniListRecNodes
+) {
+
+  const recSection =
+    document.getElementById("recSection");
+
+  const recGrid =
+    document.getElementById("recGrid");
+
+  recGrid.innerHTML = "";
+
+  const candidateList = dbAnimeList.filter(
+    a => String(a.anime_id || a.id) !== String(currentAnime.anime_id)
+  );
+
+  if (!candidateList.length) {
+
+    recSection.style.display = "none";
+
+    return;
+  }
+
+  const currentGenres = (currentAnime.genre || "")
+    .toLowerCase()
+    .split(",")
+    .map(g => g.trim())
+    .filter(Boolean);
+
+  const matchedSet = new Set();
+
+  const finalRecs = [];
+
+  aniListRecNodes.forEach(n => {
+
+    const item = n?.mediaRecommendation;
+
+    if (!item) return;
+
+    const recTitle =
+      item.title?.english ||
+      item.title?.romaji ||
+      "";
+
+    const dbMatch =
+      findDbMatch(recTitle,candidateList);
+
+    if (
+      dbMatch &&
+      !matchedSet.has(dbMatch.anime_id || dbMatch.id)
+    ) {
+
+      matchedSet.add(dbMatch.anime_id || dbMatch.id);
+
+      finalRecs.push({
+        anime:dbMatch,
+        badge:"⭐ TOP MATCH"
+      });
+
+    }
+
+  });
+
+  const scoredCandidates = candidateList
+
+    .filter(a => !matchedSet.has(a.anime_id || a.id))
+
+    .map(a => {
+
+      const aGenres = (a.genre || "")
+        .toLowerCase()
+        .split(",")
+        .map(g => g.trim());
+
+      const overlap = aGenres.filter(
+        g => currentGenres.includes(g)
+      ).length;
+
+      return {anime:a,score:overlap};
+
+    })
+
+    .sort((a,b) => b.score - a.score);
+
+  scoredCandidates.forEach(item => {
+
+    if (finalRecs.length < 6) {
+
+      matchedSet.add(item.anime.anime_id || item.anime.id);
+
+      finalRecs.push({
+
+        anime:item.anime,
+
+        badge:item.anime.season
+          ? item.anime.season.toUpperCase()
+          : "SIMILAR"
+
+      });
+
+    }
+
+  });
+
+  if (!finalRecs.length) {
+
+    recSection.style.display = "none";
+
+    return;
+  }
+
+  finalRecs.forEach(entry => {
+
+    const an = entry.anime;
+
+    const aid = an.anime_id || an.id;
+
+    const card = document.createElement("a");
+
+    card.className = "rel-card";
+
+    card.href =
+      getAnimeDetailsUrl(an);
+
+    card.innerHTML = `
+
+      <img
+        class="rel-thumb"
+        src="${escapeHtml(an.thumbnail_url || '')}"
+        alt="${escapeHtml(an.title)}"
+        onerror="this.style.opacity='0.2'">
+
+      <div class="rel-body">
+
+        <div class="rel-type">
+          ${escapeHtml(entry.badge)}
+        </div>
+
+        <div class="rel-title" title="${escapeHtml(an.title)}">
+          ${escapeHtml(an.title)}
+        </div>
+
+        <div class="rel-meta">
+          ${escapeHtml(an.genre ? an.genre.split(",").slice(0,2).join(", ") : "Anime")}
+        </div>
+
+      </div>
+
+    `;
+
+    recGrid.appendChild(card);
+
+  });
+
+  recSection.style.display = "block";
+}
+
+/* =========================================
+   PROFILE CONNECTED COMMENTS + ADMIN REPLY
+========================================= */
+
+/* LOAD COMMENTS */
+
+async function loadComments(targetAnimeId) {
+
+  commentsContainer.innerHTML =
+    '<div class="loading">Loading comments...</div>';
+
+  const {data,error} = await supabaseClient
+
+    .from("anime_comments")
+
+    .select("*")
+
+    .eq("anime_id",targetAnimeId)
+
+    .order("created_at",{ascending:false});
+
+  if (error) {
+
+    console.error("Comments loading error:",error);
+
+    commentsContainer.innerHTML =
+      '<div class="error">❌ Comments load nahi ho paaye. Please refresh karein.</div>';
+
+    return;
+  }
+
+  if (!data || data.length === 0) {
+
+    commentsContainer.innerHTML =
+      '<div class="empty">Abhi koi comment nahi hai. Pehle comment aap karein!</div>';
+
+    return;
+  }
+
+  commentsContainer.innerHTML = "";
+
+  for (const c of data) {
+
+    const card = document.createElement("div");
+
+    card.className = "comment-card";
+
+    const commentDate =
+      formatDate(c.created_at);
+
+    const userName =
+      c.user_name || "AniStream User";
+
+    const avatarUrl =
+      await getCommentAvatar(
+        c.user_avatar_path,
+        c.user_avatar_url
+      );
+
+    const fallback =
+      getAvatarFallback(userName);
+
+    /*
+      Admin reply is preserved.
+      It appears only when admin_reply contains text.
+    */
+
+    const hasAdminReply =
+      typeof c.admin_reply === "string" &&
+      c.admin_reply.trim().length > 0;
+
+    let adminReplyHTML = "";
+
+    if (hasAdminReply) {
+
+      const replyDate = formatDate(
+        c.admin_replied_at,
+        true
+      );
+
+      adminReplyHTML = `
+
+        <div class="admin-reply">
+
+          <div class="admin-reply-header">
+
+            <div class="admin-name">
+
+              <span>🛡️ AniStream Admin</span>
+
+              <span class="admin-badge">ADMIN</span>
+
+            </div>
+
+            ${replyDate
+              ? `<span class="admin-reply-date">${escapeHtml(replyDate)}</span>`
+              : ""}
+
+          </div>
+
+          <div class="admin-reply-text">
+            ${escapeHtml(c.admin_reply)}
+          </div>
+
+        </div>
+
+      `;
+
+    }
+
+    card.innerHTML = `
+
+      <div class="comment-header">
+
+        <div class="comment-author-row">
+
+          <img
+            class="comment-avatar"
+            src="${escapeHtml(avatarUrl || fallback)}"
+            alt="User Profile"
+            onerror="this.onerror=null;this.src='${fallback}'">
+
+          <div class="comment-author-info">
+
+            <span class="comment-author">
+              ${escapeHtml(userName)}
+            </span>
+
+            <span class="comment-member">
+              AniStream Member
+            </span>
+
+          </div>
+
+        </div>
+
+        <span class="comment-date">
+          ${escapeHtml(commentDate)}
+        </span>
+
+      </div>
+
+      <p class="comment-body">
+        ${escapeHtml(c.comment_text)}
+      </p>
+
+      ${adminReplyHTML}
+
+    `;
+
+    commentsContainer.appendChild(card);
+
+  }
+
+}
+
+/* ===================================
+   POST COMMENT
+=================================== */
+
+async function postComment() {
+
+  const textInput =
+    document.getElementById("commentTextInput");
+
+  const msg =
+    document.getElementById("commentPostMessage");
+
+  const commentText =
+    textInput.value.trim();
+
+  /* CHECK LOGIN */
+
+  if (!currentAuthUser) {
+
+    msg.style.color = "#ff003c";
+
+    msg.textContent =
+      "❌ Comment karne ke liye pehle login karein.";
+
+    return;
+  }
+
+  /* CHECK COMMENT */
+
+  if (!commentText) {
+
+    msg.style.color = "#ff003c";
+
+    msg.textContent =
+      "❌ Comment likhna zaroori hai.";
+
+    return;
+  }
+
+  if (commentText.length > 500) {
+
+    msg.style.color = "#ff003c";
+
+    msg.textContent =
+      "❌ Maximum 500 characters allowed hain.";
+
+    return;
+  }
+
+  if (!animeId) {
+
+    msg.style.color = "#ff003c";
+
+    msg.textContent =
+      "❌ Anime ID nahi mila.";
+
+    return;
+  }
+
+  /*
+    Always read latest auth user before posting.
+    This prevents posting with an outdated session.
+  */
+
+  const {data:authData,error:authError} =
+    await supabaseClient.auth.getUser();
+
+  if (authError || !authData?.user) {
+
+    currentAuthUser = null;
+
+    await refreshCommentProfile(null);
+
+    msg.style.color = "#ff003c";
+
+    msg.textContent =
+      "❌ Session expire ho gaya. Dobara login karein.";
+
+    return;
+  }
+
+  const user = authData.user;
+
+  const profile = getProfileDetails(user);
+
+  msg.style.color = "#aaa";
+
+  msg.textContent = "Posting...";
+
+  postCommentButton.disabled = true;
+
+  /*
+    New comments save:
+    anime_id
+    user_id
+    user_name
+    user_avatar_path
+    user_avatar_url
+    comment_text
+
+    user_id is linked with Supabase Auth.
+  */
+
+  const commentData = {
+
+    anime_id:animeId,
+
+    user_id:user.id,
+
+    user_name:profile.name,
+
+    user_avatar_path:
+      profile.avatarPath || null,
+
+    user_avatar_url:
+      profile.avatarPath
+        ? null
+        : profile.avatarUrl || null,
+
+    comment_text:commentText
+
+  };
+
+  const {error} = await supabaseClient
+
+    .from("anime_comments")
+
+    .insert([commentData]);
+
+  postCommentButton.disabled = false;
+
+  if (error) {
+
+    console.error("Comment posting error:",error);
+
+    msg.style.color = "#ff003c";
+
+    msg.textContent =
+      "❌ Comment failed: " + error.message;
+
+    return;
+  }
+
+  msg.style.color = "#00e676";
+
+  msg.textContent =
+    "✅ Comment posted successfully!";
+
+  textInput.value = "";
+
+  // Refresh comments after successful post.
+
+  await loadComments(animeId);
+
+  setTimeout(() => {
+    msg.textContent = "";
+  },2500);
+
+}
+
+/* ===================================
+   INITIAL LOAD
+=================================== */
+
+/*
+  Profile and anime load independently.
+  Comments use the same Supabase project.
+*/
+
+initCommentAuth();
+
+loadAnime();
+
+</script>
+
+
+<style>
+.glass-details-actions{display:flex;align-items:center;gap:9px;margin:12px 0 16px;flex-wrap:wrap}
+.glass-action-share,.glass-action-watch{min-height:38px;padding:8px 14px!important;font-size:12px!important;font-weight:800!important;border-radius:12px!important;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.18)!important;color:#fff!important;box-shadow:0 5px 18px rgba(0,0,0,.22)}
+.glass-action-share{background:rgba(255,0,60,.2)!important;border-color:rgba(255,45,90,.38)!important}
+.glass-action-watch{font-size:12px!important}
+.glass-details-actions #shareMessage{width:100%;margin:0}
+#episodeContainer{scroll-margin-top:90px}
+</style>
+</body>
+</html>

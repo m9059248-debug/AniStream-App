@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="anistream_bg">#040508</color>
+    <color name="anistream_surface">#0A0C14</color>
+    <color name="anistream_accent">#FF003C</color>
+    <color name="anistream_accent_2">#FF2A5F</color>
+    <color name="anistream_text">#FFFFFF</color>
+    <color name="anistream_muted">#8E94A9</color>
+</resources>
