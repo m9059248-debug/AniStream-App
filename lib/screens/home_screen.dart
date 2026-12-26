@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../models.dart';
 import '../widgets/anime_card.dart';
+import '../widgets/glass_widgets.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -130,23 +131,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(color: mutedColor, fontSize: 13),
               ),
               const SizedBox(height: 16),
-              ElevatedButton(
+              GlassButton(
+                label: 'Retry',
+                primary: true,
+                icon: Icons.refresh_rounded,
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
                 onPressed: widget.onRefresh,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(AppConfig.accent),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 28,
-                    vertical: 12,
-                  ),
-                ),
-                child: const Text(
-                  'Retry',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
               ),
             ],
           ),
@@ -367,7 +357,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
           // All Anime Grid
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
             sliver: SliverGrid(
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
@@ -473,46 +463,30 @@ class _HomeScreenState extends State<HomeScreen> {
                             const SizedBox(height: 8),
                             Row(
                               children: [
-                                ElevatedButton.icon(
+                                GlassButton(
+                                  label: 'Watch Now',
+                                  icon: Icons.play_arrow_rounded,
+                                  primary: true,
+                                  borderRadius: 12,
+                                  fontSize: 12.5,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
                                   onPressed: () => widget.onOpenAnime(anime),
-                                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                                  label: const Text(
-                                    'Watch Now',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(AppConfig.accent),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                    minimumSize: const Size(0, 34),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
                                 ),
                                 const SizedBox(width: 8),
-                                IconButton(
+                                GlassIconButton(
+                                  icon: liked
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  iconColor: liked
+                                      ? const Color(AppConfig.accent2)
+                                      : Colors.white,
+                                  active: liked,
+                                  size: 36,
+                                  iconSize: 18,
                                   onPressed: () => widget.onToggleLike(anime),
-                                  icon: Icon(
-                                    liked
-                                        ? Icons.favorite_rounded
-                                        : Icons.favorite_border_rounded,
-                                    color: liked
-                                        ? const Color(AppConfig.accent2)
-                                        : Colors.white,
-                                    size: 20,
-                                  ),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor:
-                                        Colors.white.withValues(alpha: 0.16),
-                                    minimumSize: const Size(36, 36),
-                                  ),
                                 ),
                               ],
                             ),

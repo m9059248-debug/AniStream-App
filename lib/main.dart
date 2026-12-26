@@ -1,14 +1,18 @@
+import 'dart:ui';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'models.dart';
 import 'screens/anime_details_screen.dart';
+import 'screens/catalog_screen.dart';
 import 'screens/fan_dub_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/search_screen.dart';
 import 'supabase_service.dart';
+import 'widgets/glass_widgets.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +22,7 @@ void main() {
       statusBarColor: Color(AppConfig.bgDark),
       statusBarIconBrightness: Brightness.light,
       statusBarBrightness: Brightness.dark,
-      systemNavigationBarColor: Color(AppConfig.surfaceDark),
+      systemNavigationBarColor: Color(AppConfig.bgDark),
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
@@ -63,7 +67,7 @@ class _AniStreamAppState extends State<AniStreamApp> {
         statusBarIconBrightness: light ? Brightness.dark : Brightness.light,
         statusBarBrightness: light ? Brightness.light : Brightness.dark,
         systemNavigationBarColor:
-            Color(light ? AppConfig.surfaceLight : AppConfig.surfaceDark),
+            Color(light ? AppConfig.bgLight : AppConfig.bgDark),
         systemNavigationBarIconBrightness:
             light ? Brightness.dark : Brightness.light,
       ),
@@ -124,7 +128,9 @@ class AniStreamShell extends StatefulWidget {
 }
 
 class _AniStreamShellState extends State<AniStreamShell> {
-  int _tabIndex = 0;
+  // Exact 5 website floating dock tabs:
+  // 0 = Home, 1 = Ongoing, 2 = Series, 3 = Movies, 4 = Fan Dub
+  int _dockIndex = 0;
   bool _loading = true;
   bool _loadingFanDub = true;
   String? _error;
@@ -135,6 +141,14 @@ class _AniStreamShellState extends State<AniStreamShell> {
   Set<String> _likedIds = {};
   List<WatchHistoryItem> _watchHistory = const [];
   AuthSession? _session;
+
+  static const List<DockNavItem> _dockItems = [
+    DockNavItem(icon: Icons.home_rounded, label: 'Home'),
+    DockNavItem(icon: Icons.bolt_rounded, label: 'Ongoing'),
+    DockNavItem(icon: Icons.tv_rounded, label: 'Series'),
+    DockNavItem(icon: Icons.movie_rounded, label: 'Movies'),
+    DockNavItem(icon: Icons.mic_rounded, label: 'Fan Dub'),
+  ];
 
   @override
   void initState() {
@@ -227,180 +241,252 @@ class _AniStreamShellState extends State<AniStreamShell> {
     );
   }
 
+  void _openSearchPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _ModalTabScaffold(
+          title: 'Search Anime',
+          isLightMode: widget.isLightMode,
+          child: SearchScreen(
+            animeList: _animeList,
+            likeCounts: _likeCounts,
+            likedIds: _likedIds,
+            onOpenAnime: (a) => _openAnime(a),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openProfilePage() {
+    final likedAnime =
+        _animeList.where((a) => _likedIds.contains(a.animeId)).toList();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _ModalTabScaffold(
+          title: _session != null ? 'Profile' : 'Account & Settings',
+          isLightMode: widget.isLightMode,
+          child: ProfileScreen(
+            supabase: widget.supabase,
+            session: _session,
+            watchHistory: _watchHistory,
+            likedAnime: likedAnime,
+            isLightMode: widget.isLightMode,
+            onToggleTheme: widget.onToggleTheme,
+            onAuthChanged: _refreshAuth,
+            onOpenAnime: (a) => _openAnime(a),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = Color(isDark ? AppConfig.bgDark : AppConfig.bgLight);
-    final surface = Color(isDark ? AppConfig.surfaceDark : AppConfig.surfaceLight);
     final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
-    final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
     final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
 
-    final likedAnime =
-        _animeList.where((a) => _likedIds.contains(a.animeId)).toList();
+    final ongoingList = _animeList.where((a) => a.isOngoing).toList();
+    final seriesList = _animeList.where((a) => !a.isMovie).toList();
+    final moviesList = _animeList.where((a) => a.isMovie).toList();
 
     return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        top: true,
-        bottom: false,
-        child: Column(
-          children: [
-            // Clean, properly padded mobile app bar (NEVER overlaps time/battery!)
-            Container(
-              height: 54,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: surface,
-                border: Border(bottom: BorderSide(color: line)),
-              ),
-              child: Row(
+      backgroundColor: Color(isDark ? 0xFF05060B : AppConfig.bgLight),
+      body: AniStreamAmbientBackground(
+        child: SafeArea(
+          top: true,
+          bottom: false,
+          child: Stack(
+            children: [
+              Column(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(9),
-                    child: Image.asset(
-                      'assets/icon.png',
-                      width: 32,
-                      height: 32,
-                      fit: BoxFit.cover,
+                  // Frosted Glass Top App Bar (never overlaps charging/time!)
+                  ClipRect(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: Container(
+                        height: 56,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF080910).withValues(alpha: 0.62)
+                              : Colors.white.withValues(alpha: 0.72),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: isDark
+                                  ? const Color(AppConfig.accent)
+                                      .withValues(alpha: 0.24)
+                                  : line,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(9),
+                              child: Image.asset(
+                                'assets/icon.png',
+                                width: 32,
+                                height: 32,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            RichText(
+                              text: TextSpan(
+                                style: const TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.4,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: 'Ani',
+                                    style: TextStyle(color: textColor),
+                                  ),
+                                  const TextSpan(
+                                    text: 'Stream',
+                                    style: TextStyle(
+                                      color: Color(AppConfig.accent),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Spacer(),
+                            GlassIconButton(
+                              icon: Icons.search_rounded,
+                              tooltip: 'Search',
+                              size: 36,
+                              iconSize: 18,
+                              onPressed: _openSearchPage,
+                            ),
+                            const SizedBox(width: 7),
+                            GlassIconButton(
+                              icon: widget.isLightMode
+                                  ? Icons.dark_mode_rounded
+                                  : Icons.light_mode_rounded,
+                              tooltip: 'Toggle Theme',
+                              size: 36,
+                              iconSize: 17,
+                              onPressed: widget.onToggleTheme,
+                            ),
+                            const SizedBox(width: 7),
+                            GlassIconButton(
+                              icon: _session != null
+                                  ? Icons.person_rounded
+                                  : Icons.login_rounded,
+                              tooltip: _session != null ? 'Profile' : 'Log in',
+                              size: 36,
+                              iconSize: 18,
+                              active: _session != null,
+                              onPressed: _openProfilePage,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 9),
-                  RichText(
-                    text: TextSpan(
-                      style: const TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                      ),
+
+                  // 5 Website-matching tab views
+                  Expanded(
+                    child: IndexedStack(
+                      index: _dockIndex,
                       children: [
-                        TextSpan(text: 'Ani', style: TextStyle(color: textColor)),
-                        const TextSpan(
-                          text: 'Stream',
-                          style: TextStyle(color: Color(AppConfig.accent)),
+                        HomeScreen(
+                          animeList: _animeList,
+                          likeCounts: _likeCounts,
+                          likedIds: _likedIds,
+                          watchHistory: _watchHistory,
+                          loading: _loading,
+                          error: _error,
+                          onRefresh: _loadAll,
+                          onOpenAnime: (a) => _openAnime(a),
+                          onToggleLike: (a) {
+                            _toggleLike(a).catchError((Object e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(e.toString())),
+                                );
+                              }
+                              return _likedIds.contains(a.animeId);
+                            });
+                          },
+                          onOpenSearch: _openSearchPage,
+                        ),
+                        CatalogScreen(
+                          title: 'Ongoing Series',
+                          subtitle: 'Currently running weekly episodes',
+                          icon: Icons.bolt_rounded,
+                          emptyText: 'Abhi koi ongoing series nahi hai.',
+                          items: ongoingList,
+                          likeCounts: _likeCounts,
+                          likedIds: _likedIds,
+                          loading: _loading,
+                          onRefresh: _loadAll,
+                          onOpenAnime: (a) => _openAnime(a),
+                          badgeBuilder: (_) => 'ONGOING',
+                        ),
+                        CatalogScreen(
+                          title: 'Anime Series',
+                          subtitle: 'Complete seasons and episodic series',
+                          icon: Icons.tv_rounded,
+                          emptyText: 'Abhi koi anime series nahi mili.',
+                          items: seriesList,
+                          likeCounts: _likeCounts,
+                          likedIds: _likedIds,
+                          loading: _loading,
+                          onRefresh: _loadAll,
+                          onOpenAnime: (a) => _openAnime(a),
+                        ),
+                        CatalogScreen(
+                          title: 'Anime Movies',
+                          subtitle: 'Standalone movies & theatrical releases',
+                          icon: Icons.movie_rounded,
+                          emptyText: 'Abhi koi movie nahi mili.',
+                          items: moviesList,
+                          likeCounts: _likeCounts,
+                          likedIds: _likedIds,
+                          loading: _loading,
+                          onRefresh: _loadAll,
+                          onOpenAnime: (a) => _openAnime(a),
+                          badgeBuilder: (_) => 'MOVIE',
+                        ),
+                        FanDubScreen(
+                          items: _fanDubList,
+                          loading: _loadingFanDub,
+                          onRefresh: _loadAll,
+                          onOpenFanDub: (fd) =>
+                              _openAnime(fd.toAnimeItem(), isFanDub: true),
                         ),
                       ],
                     ),
                   ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Search',
-                    icon: Icon(Icons.search_rounded, color: textColor, size: 22),
-                    onPressed: () => setState(() => _tabIndex = 2),
-                  ),
-                  IconButton(
-                    tooltip: 'Toggle Theme',
-                    icon: Icon(
-                      widget.isLightMode
-                          ? Icons.dark_mode_rounded
-                          : Icons.light_mode_rounded,
-                      color: textColor,
-                      size: 20,
-                    ),
-                    onPressed: widget.onToggleTheme,
-                  ),
                 ],
               ),
-            ),
 
-            // Main tab body
-            Expanded(
-              child: IndexedStack(
-                index: _tabIndex,
-                children: [
-                  HomeScreen(
-                    animeList: _animeList,
-                    likeCounts: _likeCounts,
-                    likedIds: _likedIds,
-                    watchHistory: _watchHistory,
-                    loading: _loading,
-                    error: _error,
-                    onRefresh: _loadAll,
-                    onOpenAnime: (a) => _openAnime(a),
-                    onToggleLike: (a) {
-                      _toggleLike(a).catchError((Object e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.toString())),
-                          );
-                        }
-                        return _likedIds.contains(a.animeId);
-                      });
-                    },
-                    onOpenSearch: () => setState(() => _tabIndex = 2),
+              // Floating Expo / Liquid Glass 5-icon website dock
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Center(
+                      child: FloatingGlassDock(
+                        items: _dockItems,
+                        selectedIndex: _dockIndex,
+                        onSelected: (i) => setState(() => _dockIndex = i),
+                      ),
+                    ),
                   ),
-                  FanDubScreen(
-                    items: _fanDubList,
-                    loading: _loadingFanDub,
-                    onRefresh: _loadAll,
-                    onOpenFanDub: (fd) =>
-                        _openAnime(fd.toAnimeItem(), isFanDub: true),
-                  ),
-                  SearchScreen(
-                    animeList: _animeList,
-                    likeCounts: _likeCounts,
-                    likedIds: _likedIds,
-                    onOpenAnime: (a) => _openAnime(a),
-                  ),
-                  ProfileScreen(
-                    supabase: widget.supabase,
-                    session: _session,
-                    watchHistory: _watchHistory,
-                    likedAnime: likedAnime,
-                    isLightMode: widget.isLightMode,
-                    onToggleTheme: widget.onToggleTheme,
-                    onAuthChanged: _refreshAuth,
-                    onOpenAnime: (a) => _openAnime(a),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: surface,
-          border: Border(top: BorderSide(color: line)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 60,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _NavItem(
-                  icon: Icons.home_rounded,
-                  label: 'Home',
-                  active: _tabIndex == 0,
-                  muted: muted,
-                  onTap: () => setState(() => _tabIndex = 0),
-                ),
-                _NavItem(
-                  icon: Icons.record_voice_over_rounded,
-                  label: 'Fan Dub',
-                  active: _tabIndex == 1,
-                  muted: muted,
-                  onTap: () => setState(() => _tabIndex = 1),
-                ),
-                _NavItem(
-                  icon: Icons.search_rounded,
-                  label: 'Search',
-                  active: _tabIndex == 2,
-                  muted: muted,
-                  onTap: () => setState(() => _tabIndex = 2),
-                ),
-                _NavItem(
-                  icon: Icons.person_rounded,
-                  label: 'Profile',
-                  active: _tabIndex == 3,
-                  muted: muted,
-                  onTap: () => setState(() => _tabIndex = 3),
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -408,41 +494,66 @@ class _AniStreamShellState extends State<AniStreamShell> {
   }
 }
 
-class _NavItem extends StatelessWidget {
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.muted,
-    required this.onTap,
+class _ModalTabScaffold extends StatelessWidget {
+  const _ModalTabScaffold({
+    required this.title,
+    required this.isLightMode,
+    required this.child,
   });
 
-  final IconData icon;
-  final String label;
-  final bool active;
-  final Color muted;
-  final VoidCallback onTap;
+  final String title;
+  final bool isLightMode;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? const Color(AppConfig.accent) : muted;
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
+    final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
+
+    return Scaffold(
+      backgroundColor: Color(isDark ? 0xFF05060B : AppConfig.bgLight),
+      body: AniStreamAmbientBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    height: 54,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF080910).withValues(alpha: 0.62)
+                          : Colors.white.withValues(alpha: 0.72),
+                      border: Border(bottom: BorderSide(color: line)),
+                    ),
+                    child: Row(
+                      children: [
+                        GlassIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          size: 36,
+                          iconSize: 18,
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          title,
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ],
+              Expanded(child: child),
+            ],
+          ),
         ),
       ),
     );

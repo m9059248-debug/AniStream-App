@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../models.dart';
 import '../supabase_service.dart';
+import '../widgets/glass_widgets.dart';
 import 'watch_screen.dart';
 
 class AnimeDetailsScreen extends StatefulWidget {
@@ -207,15 +208,12 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                   Positioned(
                     top: 10,
                     left: 12,
-                    child: IconButton(
+                    child: GlassIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      iconColor: Colors.white,
+                      size: 38,
+                      iconSize: 20,
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(
-                        Icons.arrow_back_rounded,
-                        color: Colors.white,
-                      ),
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.black.withValues(alpha: 0.55),
-                      ),
                     ),
                   ),
                   Positioned(
@@ -293,62 +291,32 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: ElevatedButton.icon(
+                      child: GlassButton(
+                        label: _episodes.isNotEmpty
+                            ? 'Watch EP ${_episodes.first.episodeNumber}'
+                            : (_loadingEpisodes ? 'Loading...' : 'No Episodes'),
+                        icon: Icons.play_arrow_rounded,
+                        primary: true,
+                        expand: true,
+                        fontSize: 14.5,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         onPressed:
                             _episodes.isNotEmpty ? () => _openEpisode(0) : null,
-                        icon: const Icon(Icons.play_arrow_rounded, size: 22),
-                        label: Text(
-                          _episodes.isNotEmpty
-                              ? 'Watch EP ${_episodes.first.episodeNumber}'
-                              : (_loadingEpisodes ? 'Loading...' : 'No Episodes'),
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(AppConfig.accent),
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: const Color(AppConfig.accent)
-                              .withValues(alpha: 0.4),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
                       ),
                     ),
                     if (!widget.isFanDub) ...[
                       const SizedBox(width: 10),
-                      OutlinedButton.icon(
+                      GlassButton(
+                        label: '$_likeCount',
+                        icon: _liked
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        primary: _liked,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         onPressed: _handleLike,
-                        icon: Icon(
-                          _liked
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: _liked
-                              ? const Color(AppConfig.accent)
-                              : textColor,
-                          size: 19,
-                        ),
-                        label: Text(
-                          '$_likeCount',
-                          style: TextStyle(
-                            color: textColor,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: line),
-                          backgroundColor: surface,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
                       ),
                     ],
                   ],

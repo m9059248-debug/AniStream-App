@@ -4,6 +4,7 @@ import '../config.dart';
 import '../models.dart';
 import '../native_bridge.dart';
 import '../supabase_service.dart';
+import '../widgets/glass_widgets.dart';
 import '../widgets/player_view.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -191,22 +192,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _field(_passwordCtrl, 'Password', surface, textColor, muted, line,
                         obscure: true),
                     const SizedBox(height: 12),
-                    ElevatedButton(
+                    GlassButton(
+                      label: _busy
+                          ? 'Please wait...'
+                          : (_isSignup ? 'Create account' : 'Log in'),
+                      primary: true,
+                      expand: true,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       onPressed: _busy ? null : _submitAuth,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(AppConfig.accent),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        _busy
-                            ? 'Please wait...'
-                            : (_isSignup ? 'Create account' : 'Log in'),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
                     ),
                     const SizedBox(height: 6),
                     TextButton(

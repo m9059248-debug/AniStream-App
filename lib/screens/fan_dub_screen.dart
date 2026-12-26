@@ -77,7 +77,7 @@ class FanDubScreen extends StatelessWidget {
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
                   sliver: SliverGrid(
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,

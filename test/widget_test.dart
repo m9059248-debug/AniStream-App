@@ -1,4 +1,5 @@
 import 'package:anistream_app/main.dart';
+import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,13 +14,12 @@ void main() {
     );
   });
 
-  testWidgets('Renders native AniStream bottom navigation shell', (tester) async {
+  testWidgets('Renders AniStream floating glass dock matching website', (tester) async {
     await tester.pumpWidget(const AniStreamApp());
     await tester.pump();
 
-    expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Fan Dub'), findsOneWidget);
-    expect(find.text('Search'), findsOneWidget);
-    expect(find.text('Profile'), findsOneWidget);
+    expect(find.byType(FloatingGlassDock), findsOneWidget);
+    expect(find.byTooltip('Search'), findsOneWidget);
+    expect(find.byTooltip('Toggle Theme'), findsOneWidget);
   });
 }

@@ -4,6 +4,7 @@ import '../config.dart';
 import '../models.dart';
 import '../native_bridge.dart';
 import '../supabase_service.dart';
+import '../widgets/glass_widgets.dart';
 import '../widgets/player_view.dart';
 
 class WatchScreen extends StatefulWidget {
@@ -219,51 +220,41 @@ class _WatchScreenState extends State<WatchScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton.icon(
+                        child: GlassButton(
+                          label: 'Prev',
+                          icon: Icons.skip_previous_rounded,
+                          expand: true,
+                          fontSize: 13,
+                          borderRadius: 12,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
                           onPressed: _episodeIndex > 0
                               ? () => _selectEpisode(_episodeIndex - 1)
                               : null,
-                          icon: const Icon(Icons.skip_previous_rounded, size: 18),
-                          label: const Text('Prev', style: TextStyle(fontSize: 12.5)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: textColor,
-                            side: BorderSide(color: line),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: ElevatedButton.icon(
+                        child: GlassButton(
+                          label: 'Next',
+                          icon: Icons.skip_next_rounded,
+                          primary: true,
+                          expand: true,
+                          fontSize: 13,
+                          borderRadius: 12,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
                           onPressed: _episodeIndex < widget.episodes.length - 1
                               ? () => _selectEpisode(_episodeIndex + 1)
                               : null,
-                          icon: const Icon(Icons.skip_next_rounded, size: 18),
-                          label: const Text('Next', style: TextStyle(fontSize: 12.5)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(AppConfig.accent),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
                         ),
                       ),
                       if (_currentSource.downloadUrl.isNotEmpty) ...[
                         const SizedBox(width: 8),
-                        IconButton(
+                        GlassIconButton(
+                          icon: Icons.download_rounded,
                           tooltip: 'Download',
+                          size: 40,
+                          iconSize: 20,
                           onPressed: _downloadCurrent,
-                          icon: const Icon(
-                            Icons.download_rounded,
-                            color: Colors.white,
-                          ),
-                          style: IconButton.styleFrom(
-                            backgroundColor: const Color(AppConfig.surface2Dark),
-                            side: BorderSide(color: line),
-                          ),
                         ),
                       ],
                     ],

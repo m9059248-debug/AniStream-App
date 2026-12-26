@@ -34,6 +34,14 @@ class AnimeItem {
 
   bool get isHindi => language.toLowerCase().contains('hindi');
 
+  /// Matches website index.html isMovie(anime) logic.
+  bool get isMovie =>
+      season.toLowerCase().contains('movie') ||
+      genre.toLowerCase().contains('movie');
+
+  bool get isOngoing =>
+      !isMovie && status.trim().toLowerCase() == 'ongoing';
+
   factory AnimeItem.fromJson(Map<String, dynamic> json) {
     return AnimeItem(
       animeId: (json['anime_id'] ?? json['id'] ?? '').toString(),
