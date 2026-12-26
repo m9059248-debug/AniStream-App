@@ -52,4 +52,12 @@ class NativeBridge {
       });
     } catch (_) {}
   }
+
+  static Future<String?> getAppVersion() async {
+    try {
+      return await _channel.invokeMethod<String>('getAppVersion');
+    } catch (_) {
+      return null;
+    }
+  }
 }

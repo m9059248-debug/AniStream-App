@@ -13,6 +13,8 @@ import 'screens/profile_screen.dart';
 import 'screens/search_screen.dart';
 import 'supabase_service.dart';
 import 'widgets/glass_widgets.dart';
+import 'update_service.dart';
+import 'widgets/update_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -141,6 +143,10 @@ class _AniStreamShellState extends State<AniStreamShell> {
   Set<String> _likedIds = {};
   List<WatchHistoryItem> _watchHistory = const [];
   AuthSession? _session;
+  final UpdateService _updateService = UpdateService();
+  String _currentVersion = AppConfig.appVersion;
+  AppUpdateInfo? _availableUpdate;
+  bool _updateDialogShown = false;
 
   static const List<DockNavItem> _dockItems = [
     DockNavItem(icon: Icons.home_rounded, label: 'Home'),
@@ -154,6 +160,47 @@ class _AniStreamShellState extends State<AniStreamShell> {
   void initState() {
     super.initState();
     _loadAll();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkForUpdate(manual: false);
+    });
+  }
+
+  Future<void> _checkForUpdate({
+    required bool manual,
+    BuildContext? dialogContext,
+  }) async {
+    final targetCtx = dialogContext ?? context;
+    try {
+      final installed = await _updateService.getInstalledVersion();
+      final info = await _updateService.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _currentVersion = installed;
+        _availableUpdate = info;
+      });
+      if (info != null) {
+        if (manual || !_updateDialogShown) {
+          _updateDialogShown = true;
+          if (targetCtx.mounted) {
+            await showAppUpdateDialog(targetCtx, info);
+          }
+        }
+      } else if (manual && targetCtx.mounted) {
+        ScaffoldMessenger.of(targetCtx).showSnackBar(
+          SnackBar(
+            content: Text('Aap latest version par hain (v$installed).'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (manual && targetCtx.mounted) {
+        ScaffoldMessenger.of(targetCtx).showSnackBar(
+          const SnackBar(
+            content: Text('Update check nahi ho paaya. Internet check karein.'),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _loadAll() async {
@@ -279,6 +326,10 @@ class _AniStreamShellState extends State<AniStreamShell> {
             onToggleTheme: widget.onToggleTheme,
             onAuthChanged: _refreshAuth,
             onOpenAnime: (a) => _openAnime(a),
+            currentVersion: _currentVersion,
+            availableUpdate: _availableUpdate,
+            onCheckForUpdate: (ctx) =>
+                _checkForUpdate(manual: true, dialogContext: ctx),
           ),
         ),
       ),
@@ -393,6 +444,12 @@ class _AniStreamShellState extends State<AniStreamShell> {
                       ),
                     ),
                   ),
+
+                  if (_availableUpdate != null)
+                    UpdateAvailableBanner(
+                      info: _availableUpdate!,
+                      onTap: () => showAppUpdateDialog(context, _availableUpdate!),
+                    ),
 
                   // 5 Website-matching tab views
                   Expanded(

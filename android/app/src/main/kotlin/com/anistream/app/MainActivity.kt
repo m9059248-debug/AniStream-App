@@ -96,6 +96,15 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "getAppVersion" -> {
+                        try {
+                            @Suppress("DEPRECATION")
+                            val info = packageManager.getPackageInfo(packageName, 0)
+                            result.success(info.versionName ?: "2.4.0")
+                        } catch (_: Exception) {
+                            result.success(null)
+                        }
+                    }
                     "setFullscreenMode" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         setFullscreen(enabled)

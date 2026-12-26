@@ -1,5 +1,6 @@
 import 'package:anistream_app/main.dart';
 import 'package:anistream_app/models.dart';
+import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
 import 'package:flutter/services.dart';
@@ -61,5 +62,37 @@ void main() {
     expect(recs.any((a) => a.animeId == 'cur'), isFalse);
     expect(recs.first.animeId, 'best');
     expect(recs[1].animeId, 'partial');
+  });
+
+  test('compareSemanticVersions handles v-prefix, build suffix, and multi-digit', () {
+    expect(compareSemanticVersions('v2.10.0', '2.9.0+4'), greaterThan(0));
+    expect(compareSemanticVersions('2.4.0', 'v2.4.0'), 0);
+    expect(compareSemanticVersions('2.3.0', 'v2.4.0'), lessThan(0));
+  });
+
+  test('AppUpdateInfo parses newer GitHub release APK and ignores same/older', () {
+    final json = <String, dynamic>{
+      'tag_name': 'v2.5.0',
+      'name': 'AniStream v2.5.0',
+      'body': 'Bug fixes & faster player',
+      'html_url': 'https://github.com/m9059248-debug/AniStream-App/releases/tag/v2.5.0',
+      'assets': [
+        {
+          'name': 'AniStream-v2.5.0.apk',
+          'size': 52428800,
+          'browser_download_url':
+              'https://github.com/m9059248-debug/AniStream-App/releases/download/v2.5.0/AniStream-v2.5.0.apk',
+        }
+      ],
+    };
+
+    final info = AppUpdateInfo.fromReleaseJson(json: json, currentVersion: '2.4.0');
+    expect(info, isNotNull);
+    expect(info!.latestVersion, '2.5.0');
+    expect(info.hasDirectApk, isTrue);
+    expect(info.formattedSize, '50.0 MB');
+
+    final same = AppUpdateInfo.fromReleaseJson(json: json, currentVersion: '2.5.0');
+    expect(same, isNull);
   });
 }

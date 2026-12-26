@@ -4,8 +4,10 @@ import '../config.dart';
 import '../models.dart';
 import '../native_bridge.dart';
 import '../supabase_service.dart';
+import '../update_service.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/player_view.dart';
+import '../widgets/update_dialog.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -18,6 +20,9 @@ class ProfileScreen extends StatefulWidget {
     required this.onToggleTheme,
     required this.onAuthChanged,
     required this.onOpenAnime,
+    this.currentVersion = AppConfig.appVersion,
+    this.availableUpdate,
+    this.onCheckForUpdate,
   });
 
   final SupabaseService supabase;
@@ -28,6 +33,9 @@ class ProfileScreen extends StatefulWidget {
   final VoidCallback onToggleTheme;
   final VoidCallback onAuthChanged;
   final void Function(AnimeItem anime) onOpenAnime;
+  final String currentVersion;
+  final AppUpdateInfo? availableUpdate;
+  final Future<void> Function(BuildContext ctx)? onCheckForUpdate;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -292,6 +300,70 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
               );
+            },
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // Check for app updates tile
+        Material(
+          color: widget.availableUpdate != null
+              ? const Color(AppConfig.accent).withValues(alpha: isDark ? 0.20 : 0.12)
+              : card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: widget.availableUpdate != null
+                  ? const Color(0xFFFF7896).withValues(alpha: 0.6)
+                  : line,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: Icon(
+              widget.availableUpdate != null
+                  ? Icons.system_update_rounded
+                  : Icons.verified_rounded,
+              color: const Color(AppConfig.accent),
+            ),
+            title: Text(
+              widget.availableUpdate != null
+                  ? 'A new update is available!'
+                  : 'Check for Updates',
+              style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              widget.availableUpdate != null
+                  ? 'v${widget.currentVersion} → v${widget.availableUpdate!.latestVersion} · Tap to download'
+                  : 'Current version: v${widget.currentVersion}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: widget.availableUpdate != null
+                    ? const Color(AppConfig.accent2)
+                    : muted,
+                fontSize: 12,
+                fontWeight: widget.availableUpdate != null
+                    ? FontWeight.w700
+                    : FontWeight.w400,
+              ),
+            ),
+            trailing: Icon(
+              widget.availableUpdate != null
+                  ? Icons.download_rounded
+                  : Icons.refresh_rounded,
+              color: widget.availableUpdate != null
+                  ? const Color(AppConfig.accent2)
+                  : muted,
+            ),
+            onTap: () {
+              final info = widget.availableUpdate;
+              if (info != null) {
+                showAppUpdateDialog(context, info);
+              } else if (widget.onCheckForUpdate != null) {
+                widget.onCheckForUpdate!(context);
+              }
             },
           ),
         ),
