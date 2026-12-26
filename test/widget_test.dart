@@ -6,6 +6,7 @@ import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +26,8 @@ void main() {
     expect(find.byType(FloatingGlassDock), findsOneWidget);
     expect(find.byTooltip('Search'), findsOneWidget);
     expect(find.byTooltip('Toggle Theme'), findsOneWidget);
+    expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.login_rounded), findsNothing);
   });
 
   test('buildRecommendedAnime excludes current, ranks genre match, caps at 12', () {

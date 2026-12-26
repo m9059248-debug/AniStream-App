@@ -144,6 +144,8 @@ class _AniStreamShellState extends State<AniStreamShell> {
   Set<String> _likedIds = {};
   List<WatchHistoryItem> _watchHistory = const [];
   AuthSession? _session;
+  final ValueNotifier<AuthSession?> _sessionNotifier =
+      ValueNotifier<AuthSession?>(null);
   final UpdateService _updateService = UpdateService();
   String _currentVersion = AppConfig.appVersion;
   AppUpdateInfo? _availableUpdate;
@@ -169,6 +171,12 @@ class _AniStreamShellState extends State<AniStreamShell> {
       }
       await _checkForUpdate(manual: false);
     });
+  }
+
+  @override
+  void dispose() {
+    _sessionNotifier.dispose();
+    super.dispose();
   }
 
   Future<void> _handleOAuthCallback(String url) async {
@@ -247,6 +255,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
         _fanDubList = results[2] as List<FanDubAnime>;
         _watchHistory = results[3] as List<WatchHistoryItem>;
         _session = results[4] as AuthSession?;
+        _sessionNotifier.value = _session;
         _loading = false;
         _loadingFanDub = false;
       });
@@ -271,6 +280,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
     if (!mounted) return;
     setState(() {
       _session = s;
+      _sessionNotifier.value = s;
       _likeCounts = likes.counts;
       _likedIds = likes.likedIds;
     });
@@ -336,22 +346,25 @@ class _AniStreamShellState extends State<AniStreamShell> {
         _animeList.where((a) => _likedIds.contains(a.animeId)).toList();
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => _ModalTabScaffold(
-          title: _session != null ? 'Profile' : 'Account & Settings',
-          isLightMode: widget.isLightMode,
-          child: ProfileScreen(
-            supabase: widget.supabase,
-            session: _session,
-            watchHistory: _watchHistory,
-            likedAnime: likedAnime,
+        builder: (_) => ValueListenableBuilder<AuthSession?>(
+          valueListenable: _sessionNotifier,
+          builder: (_, liveSession, _) => _ModalTabScaffold(
+            title: liveSession != null ? 'Profile' : 'Account & Settings',
             isLightMode: widget.isLightMode,
-            onToggleTheme: widget.onToggleTheme,
-            onAuthChanged: _refreshAuth,
-            onOpenAnime: (a) => _openAnime(a),
-            currentVersion: _currentVersion,
-            availableUpdate: _availableUpdate,
-            onCheckForUpdate: (ctx) =>
-                _checkForUpdate(manual: true, dialogContext: ctx),
+            child: ProfileScreen(
+              supabase: widget.supabase,
+              session: liveSession,
+              watchHistory: _watchHistory,
+              likedAnime: likedAnime,
+              isLightMode: widget.isLightMode,
+              onToggleTheme: widget.onToggleTheme,
+              onAuthChanged: _refreshAuth,
+              onOpenAnime: (a) => _openAnime(a),
+              currentVersion: _currentVersion,
+              availableUpdate: _availableUpdate,
+              onCheckForUpdate: (ctx) =>
+                  _checkForUpdate(manual: true, dialogContext: ctx),
+            ),
           ),
         ),
       ),
@@ -452,12 +465,11 @@ class _AniStreamShellState extends State<AniStreamShell> {
                             ),
                             const SizedBox(width: 7),
                             GlassIconButton(
-                              icon: _session != null
-                                  ? Icons.person_rounded
-                                  : Icons.login_rounded,
-                              tooltip: _session != null ? 'Profile' : 'Log in',
+                              icon: Icons.person_rounded,
+                              iconColor: isDark ? Colors.white : textColor,
+                              tooltip: _session != null ? 'Profile' : 'Profile / Login',
                               size: 36,
-                              iconSize: 18,
+                              iconSize: 19,
                               active: _session != null,
                               onPressed: _openProfilePage,
                             ),
