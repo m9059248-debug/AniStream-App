@@ -1,13 +1,12 @@
 /// AniStream Hindi live Supabase backend & exact theme colors.
 class AppConfig {
   static const String appName = 'AniStream';
-  static const String appVersion = '2.6.0';
+  static const String appVersion = '3.0.0';
   static const String githubRepo = 'm9059248-debug/AniStream-App';
   static const String supabaseUrl = 'https://gmacsiymybvfcxydvkla.supabase.co';
   static const String supabaseKey =
       'sb_publishable_Li6BRvLN87cvF8zghHQCxw_STmBDeGF';
   static const String siteBaseUrl = 'https://anistreamhindi.in';
-  static const String authRedirectUri = 'com.anistream.app://login-callback';
   static const String webProfileRedirect = 'https://anistreamhindi.in/profile.html';
 
   // Exact dark theme palette from AniStream-hindi index.html

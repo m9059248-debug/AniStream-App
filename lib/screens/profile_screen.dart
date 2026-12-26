@@ -9,6 +9,68 @@ import '../widgets/glass_widgets.dart';
 import '../widgets/player_view.dart';
 import '../widgets/update_dialog.dart';
 
+const List<({String name, String url})> _presetAvatars = [
+  (
+    name: 'Luffy',
+    url: 'https://api.dicebear.com/7.x/bottts/png?seed=Luffy&size=256',
+  ),
+  (
+    name: 'Zoro',
+    url: 'https://api.dicebear.com/7.x/bottts/png?seed=Zoro&size=256',
+  ),
+  (
+    name: 'Naruto',
+    url: 'https://api.dicebear.com/7.x/bottts/png?seed=Naruto&size=256',
+  ),
+  (
+    name: 'Gojo',
+    url: 'https://api.dicebear.com/7.x/bottts/png?seed=Gojo&size=256',
+  ),
+  (
+    name: 'Itachi',
+    url: 'https://api.dicebear.com/7.x/bottts/png?seed=Itachi&size=256',
+  ),
+  (
+    name: 'Tanjiro',
+    url: 'https://api.dicebear.com/7.x/bottts/png?seed=Tanjiro&size=256',
+  ),
+];
+
+const List<({String key, String label, List<Color> colors})> _presetBanners = [
+  (
+    key: 'preset:crimson',
+    label: 'Crimson',
+    colors: [Color(0xFF4A0717), Color(0xFFFF003C), Color(0xFF14070D)],
+  ),
+  (
+    key: 'preset:sakura',
+    label: 'Sakura',
+    colors: [Color(0xFF3E102C), Color(0xFFFF4F8B), Color(0xFF180C1F)],
+  ),
+  (
+    key: 'preset:midnight',
+    label: 'Midnight',
+    colors: [Color(0xFF0A1026), Color(0xFF2846B8), Color(0xFF060914)],
+  ),
+  (
+    key: 'preset:cyber',
+    label: 'Cyber',
+    colors: [Color(0xFF0D1B2A), Color(0xFF00A8E8), Color(0xFF1B0C2E)],
+  ),
+  (
+    key: 'preset:emerald',
+    label: 'Emerald',
+    colors: [Color(0xFF07221B), Color(0xFF00B87C), Color(0xFF081414)],
+  ),
+];
+
+List<Color> _bannerColorsForKey(String? key) {
+  for (final b in _presetBanners) {
+    if (b.key == key) return b.colors;
+  }
+  return _presetBanners.first.colors;
+}
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
@@ -44,13 +106,36 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSignup = false;
   bool _busy = false;
+  bool _mediaBusy = false;
   bool _obscurePassword = true;
   bool _messageIsSuccess = false;
   bool _showResendVerify = false;
   String _message = '';
+  String? _resolvedAvatarUrl;
+  String? _resolvedCoverUrl;
+  String? _lastMediaSig;
+
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveProfileMedia();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final s = widget.session;
+    final sig = s == null
+        ? ''
+        : '${s.userId}|${s.avatarPath}|${s.avatarUrl}|${s.coverPath}|${s.coverUrl}';
+    if (sig != _lastMediaSig) {
+      _resolveProfileMedia();
+    }
+  }
 
   @override
   void dispose() {
@@ -58,6 +143,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _resolveProfileMedia() async {
+    final s = widget.session;
+    final sig = s == null
+        ? ''
+        : '${s.userId}|${s.avatarPath}|${s.avatarUrl}|${s.coverPath}|${s.coverUrl}';
+    _lastMediaSig = sig;
+    if (s == null) {
+      if (mounted) {
+        setState(() {
+          _resolvedAvatarUrl = null;
+          _resolvedCoverUrl = null;
+        });
+      }
+      return;
+    }
+
+    final avatarFuture = widget.supabase.resolveAvatarUrl(
+      s.avatarPath,
+      s.avatarUrl,
+    );
+    final isCoverPreset =
+        s.coverPath == null && (s.coverUrl?.startsWith('preset:') ?? false);
+    final coverFuture = isCoverPreset
+        ? Future<String?>.value(s.coverUrl)
+        : widget.supabase.resolveAvatarUrl(s.coverPath, s.coverUrl);
+
+    final results = await Future.wait([avatarFuture, coverFuture]);
+    if (!mounted || _lastMediaSig != sig) return;
+    setState(() {
+      _resolvedAvatarUrl = results[0];
+      _resolvedCoverUrl = results[1];
+    });
   }
 
   void _setMessage(String text, {bool success = false, bool resend = false}) {
@@ -68,13 +187,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
+  void _showSnack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<void> _submitAuth() async {
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final pass = _passwordCtrl.text;
 
     if (_isSignup && name.length < 2) {
-      _setMessage('Kripya apna poora naam daalein (kam se kam 2 letters).');
+      _setMessage('Kripya apna nickname / naam daalein (kam se kam 2 letters).');
       return;
     }
     if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
@@ -125,15 +249,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _loginWithGoogle() async {
-    final oauthUrl = widget.supabase.buildGoogleOAuthUrl();
-    _setMessage(
-      'Browser mein Google account chunein. Return hone par automatic login ho jayega.',
-      success: true,
-    );
-    await NativeBridge.openUrl(oauthUrl);
   }
 
   Future<void> _resendVerification() async {
@@ -274,9 +389,613 @@ class _ProfileScreenState extends State<ProfileScreen> {
     resetCtrl.dispose();
   }
 
+  Future<void> _uploadAvatarFromGallery() async {
+    setState(() => _mediaBusy = true);
+    try {
+      final image = await NativeBridge.pickImage();
+      if (image == null) return;
+      await widget.supabase.uploadAvatarImage(image);
+      widget.onAuthChanged();
+      await _resolveProfileMedia();
+      _showSnack('Profile photo update ho gaya!');
+    } catch (e) {
+      _showSnack(e.toString());
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _applyPresetAvatar(String url) async {
+    final s = widget.session;
+    if (s == null) return;
+    setState(() => _mediaBusy = true);
+    try {
+      await widget.supabase.updateProfileDetails(
+        nickname: s.displayName,
+        username: s.username,
+        bio: s.bio,
+        presetAvatarUrl: url,
+      );
+      widget.onAuthChanged();
+      await _resolveProfileMedia();
+      _showSnack('Avatar update ho gaya!');
+    } catch (e) {
+      _showSnack(e.toString());
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _uploadCoverFromGallery() async {
+    setState(() => _mediaBusy = true);
+    try {
+      final image = await NativeBridge.pickImage();
+      if (image == null) return;
+      await widget.supabase.uploadCoverImage(image);
+      widget.onAuthChanged();
+      await _resolveProfileMedia();
+      _showSnack('Profile banner update ho gaya!');
+    } catch (e) {
+      _showSnack(e.toString());
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _applyPresetBanner(String key) async {
+    final s = widget.session;
+    if (s == null) return;
+    setState(() => _mediaBusy = true);
+    try {
+      await widget.supabase.updateProfileDetails(
+        nickname: s.displayName,
+        username: s.username,
+        bio: s.bio,
+        presetCoverUrl: key,
+      );
+      widget.onAuthChanged();
+      await _resolveProfileMedia();
+      _showSnack('Banner theme update ho gaya!');
+    } catch (e) {
+      _showSnack(e.toString());
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _removeBanner() async {
+    setState(() => _mediaBusy = true);
+    try {
+      await widget.supabase.removeCover();
+      widget.onAuthChanged();
+      await _resolveProfileMedia();
+      _showSnack('Banner hata diya gaya.');
+    } catch (e) {
+      _showSnack(e.toString());
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _openAvatarSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
+    final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
+    final card = Color(isDark ? AppConfig.surface2Dark : AppConfig.surfaceLight);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => GlassContainer(
+        borderRadius: 22,
+        blurSigma: 24,
+        tint: isDark
+            ? const Color(0xF0101322)
+            : Colors.white.withValues(alpha: 0.96),
+        borderColor: const Color(0xFFFF7896).withValues(alpha: 0.35),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Change Profile Photo',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              GlassButton(
+                label: 'Gallery se Photo Upload karein',
+                icon: Icons.photo_library_rounded,
+                primary: true,
+                expand: true,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                onPressed: () {
+                  Navigator.of(sheetCtx).pop();
+                  _uploadAvatarFromGallery();
+                },
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Ya anime preset chunein:',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 78,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _presetAvatars.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (_, i) {
+                    final p = _presetAvatars[i];
+                    return GestureDetector(
+                      onTap: () {
+                        Navigator.of(sheetCtx).pop();
+                        _applyPresetAvatar(p.url);
+                      },
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: card,
+                              border: Border.all(
+                                color: const Color(AppConfig.accent)
+                                    .withValues(alpha: 0.45),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: ClipOval(
+                              child: Image.network(
+                                p.url,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person_rounded,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            p.name,
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBannerSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
+    final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => GlassContainer(
+        borderRadius: 22,
+        blurSigma: 24,
+        tint: isDark
+            ? const Color(0xF0101322)
+            : Colors.white.withValues(alpha: 0.96),
+        borderColor: const Color(0xFFFF7896).withValues(alpha: 0.35),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Change Background Banner',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              GlassButton(
+                label: 'Gallery se Banner Upload karein',
+                icon: Icons.wallpaper_rounded,
+                primary: true,
+                expand: true,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                onPressed: () {
+                  Navigator.of(sheetCtx).pop();
+                  _uploadCoverFromGallery();
+                },
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Gradient presets:',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 62,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _presetBanners.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (_, i) {
+                    final b = _presetBanners[i];
+                    return GestureDetector(
+                      onTap: () {
+                        Navigator.of(sheetCtx).pop();
+                        _applyPresetBanner(b.key);
+                      },
+                      child: Container(
+                        width: 96,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: b.colors,
+                          ),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.28),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          b.label,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetCtx).pop();
+                    _removeBanner();
+                  },
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Color(AppConfig.accent2),
+                    size: 18,
+                  ),
+                  label: const Text(
+                    'Reset / Remove Banner',
+                    style: TextStyle(
+                      color: Color(AppConfig.accent2),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openEditProfileDialog() async {
+    final s = widget.session;
+    if (s == null) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
+    final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
+    final fill = Color(isDark ? AppConfig.surface2Dark : AppConfig.surfaceLight);
+    final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
+
+    final nickCtrl = TextEditingController(text: s.displayName);
+    final userCtrl = TextEditingController(text: s.username);
+    final bioCtrl = TextEditingController(text: s.bio);
+    String? selectedPresetAvatar;
+    String? selectedPresetCover;
+    String errMsg = '';
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          child: GlassContainer(
+            borderRadius: 22,
+            blurSigma: 24,
+            tint: isDark
+                ? const Color(0xF0101322)
+                : Colors.white.withValues(alpha: 0.96),
+            borderColor: const Color(0xFFFF7896).withValues(alpha: 0.4),
+            padding: const EdgeInsets.all(18),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.edit_rounded,
+                        color: Color(AppConfig.accent),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Edit Profile',
+                        style: TextStyle(
+                          color: textColor,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: muted, size: 20),
+                        onPressed: () => Navigator.of(dialogCtx).pop(),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _label('Nickname / Display Name', muted),
+                  const SizedBox(height: 5),
+                  _field(
+                    nickCtrl,
+                    'Apna nickname likhein',
+                    fill,
+                    textColor,
+                    muted,
+                    line,
+                  ),
+                  const SizedBox(height: 10),
+                  _label('Username', muted),
+                  const SizedBox(height: 5),
+                  _field(
+                    userCtrl,
+                    'e.g. otaku_rohan (3-24 chars)',
+                    fill,
+                    textColor,
+                    muted,
+                    line,
+                  ),
+                  const SizedBox(height: 10),
+                  _label('Bio', muted),
+                  const SizedBox(height: 5),
+                  _field(
+                    bioCtrl,
+                    'Apne favorite anime ke baare mein likhein...',
+                    fill,
+                    textColor,
+                    muted,
+                    line,
+                    maxLines: 3,
+                    maxLength: 160,
+                  ),
+                  const SizedBox(height: 8),
+                  _label('Quick Avatar Preset', muted),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 48,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _presetAvatars.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final p = _presetAvatars[i];
+                        final active = selectedPresetAvatar == p.url;
+                        return GestureDetector(
+                          onTap: () => setDialogState(
+                            () => selectedPresetAvatar = p.url,
+                          ),
+                          child: Container(
+                            width: 46,
+                            height: 46,
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: active
+                                    ? const Color(AppConfig.accent)
+                                    : line,
+                                width: active ? 2.4 : 1,
+                              ),
+                            ),
+                            child: ClipOval(
+                              child: Image.network(
+                                p.url,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person_rounded,
+                                  color: Colors.white70,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _label('Banner Color Preset', muted),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _presetBanners.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final b = _presetBanners[i];
+                        final active = selectedPresetCover == b.key;
+                        return GestureDetector(
+                          onTap: () => setDialogState(
+                            () => selectedPresetCover = b.key,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              gradient: LinearGradient(colors: b.colors),
+                              border: Border.all(
+                                color: active
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.2),
+                                width: active ? 2 : 1,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              b.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (errMsg.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      errMsg,
+                      style: const TextStyle(
+                        color: Color(AppConfig.accent2),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  GlassButton(
+                    label: saving ? 'Saving...' : 'Save Profile',
+                    icon: Icons.check_rounded,
+                    primary: true,
+                    expand: true,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final nick = nickCtrl.text.trim();
+                            final uname = userCtrl.text
+                                .trim()
+                                .replaceAll(RegExp(r'\s+'), '_');
+                            final bio = bioCtrl.text.trim();
+                            if (nick.length < 2) {
+                              setDialogState(() {
+                                errMsg =
+                                    'Nickname kam se kam 2 letters ka hona chahiye.';
+                              });
+                              return;
+                            }
+                            if (uname.isNotEmpty &&
+                                !RegExp(r'^[a-zA-Z0-9_]{3,24}$')
+                                    .hasMatch(uname)) {
+                              setDialogState(() {
+                                errMsg =
+                                    'Username 3-24 characters ka ho (sirf letters, numbers, _).';
+                              });
+                              return;
+                            }
+                            setDialogState(() {
+                              saving = true;
+                              errMsg = '';
+                            });
+                            try {
+                              await widget.supabase.updateProfileDetails(
+                                nickname: nick,
+                                username: uname,
+                                bio: bio,
+                                presetAvatarUrl: selectedPresetAvatar,
+                                presetCoverUrl: selectedPresetCover,
+                              );
+                              widget.onAuthChanged();
+                              if (dialogCtx.mounted) {
+                                Navigator.of(dialogCtx).pop();
+                              }
+                              await _resolveProfileMedia();
+                              _showSnack('Profile save ho gaya!');
+                            } catch (e) {
+                              setDialogState(() {
+                                errMsg = e.toString();
+                                saving = false;
+                              });
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    nickCtrl.dispose();
+    userCtrl.dispose();
+    bioCtrl.dispose();
+  }
+
   Future<void> _logout() async {
     await widget.supabase.signOut();
     widget.onAuthChanged();
+  }
+
+  String _formatJoined(String raw) {
+    final dt = DateTime.tryParse(raw)?.toLocal();
+    if (dt == null) return '';
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return 'Joined ${months[dt.month - 1]} ${dt.year}';
   }
 
   @override
@@ -291,336 +1010,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
       children: [
-        // Account card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: card,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: line),
+        // Logged-in full profile OR Email/Password login/signup card
+        if (widget.session != null)
+          _buildProfileCard(
+            widget.session!,
+            card: card,
+            textColor: textColor,
+            muted: muted,
+            line: line,
+          )
+        else
+          _buildAuthCard(
+            isDark: isDark,
+            card: card,
+            surface: surface,
+            textColor: textColor,
+            muted: muted,
+            line: line,
           ),
-          child: widget.session != null
-              ? Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 26,
-                      backgroundColor: const Color(AppConfig.accent),
-                      child: Text(
-                        widget.session!.displayName[0].toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.session!.displayName,
-                            style: TextStyle(
-                              color: textColor,
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.session!.email,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: muted, fontSize: 12.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _logout,
-                      child: const Text(
-                        'Log out',
-                        style: TextStyle(
-                          color: Color(AppConfig.accent2),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Login / Sign up segmented tabs
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : Colors.black.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: line),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setState(() {
-                                _isSignup = false;
-                                _message = '';
-                                _showResendVerify = false;
-                              }),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: !_isSignup
-                                      ? const Color(AppConfig.accent)
-                                          .withValues(alpha: 0.72)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Text(
-                                  'Log in',
-                                  style: TextStyle(
-                                    color: !_isSignup ? Colors.white : muted,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setState(() {
-                                _isSignup = true;
-                                _message = '';
-                                _showResendVerify = false;
-                              }),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: _isSignup
-                                      ? const Color(AppConfig.accent)
-                                          .withValues(alpha: 0.72)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Text(
-                                  'Create account',
-                                  style: TextStyle(
-                                    color: _isSignup ? Colors.white : muted,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    if (_isSignup) ...[
-                      _field(
-                        _nameCtrl,
-                        'Full Name (e.g. Rohan Sharma)',
-                        surface,
-                        textColor,
-                        muted,
-                        line,
-                      ),
-                      const SizedBox(height: 9),
-                    ],
-                    _field(
-                      _emailCtrl,
-                      'Email address',
-                      surface,
-                      textColor,
-                      muted,
-                      line,
-                      keyboard: TextInputType.emailAddress,
-                    ),
-                    const SizedBox(height: 9),
-                    _field(
-                      _passwordCtrl,
-                      _isSignup
-                          ? 'Password (min 8 characters)'
-                          : 'Password',
-                      surface,
-                      textColor,
-                      muted,
-                      line,
-                      obscure: _obscurePassword,
-                      suffix: IconButton(
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_rounded
-                              : Icons.visibility_off_rounded,
-                          color: muted,
-                          size: 19,
-                        ),
-                        onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword,
-                        ),
-                      ),
-                    ),
-                    if (!_isSignup)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: _showForgotPasswordDialog,
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: const Text(
-                            'Forgot password?',
-                            style: TextStyle(
-                              color: Color(AppConfig.accent2),
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    GlassButton(
-                      label: _busy
-                          ? 'Please wait...'
-                          : (_isSignup ? 'Create account' : 'Log in'),
-                      primary: true,
-                      expand: true,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      onPressed: _busy ? null : _submitAuth,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: line, height: 1)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Text(
-                            'OR',
-                            style: TextStyle(
-                              color: muted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: line, height: 1)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    // Continue with Google button
-                    Material(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(13),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _busy ? null : _loginWithGoogle,
-                        child: Container(
-                          height: 45,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(13),
-                            border: Border.all(
-                              color: Colors.black.withValues(alpha: 0.12),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 22,
-                                height: 22,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: const Color(0xFF4285F4),
-                                    width: 1.8,
-                                  ),
-                                ),
-                                child: const Text(
-                                  'G',
-                                  style: TextStyle(
-                                    color: Color(0xFF4285F4),
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w900,
-                                    height: 1,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              const Text(
-                                'Continue with Google',
-                                style: TextStyle(
-                                  color: Color(0xFF171717),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_message.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: (_messageIsSuccess
-                                  ? const Color(0xFF00E676)
-                                  : const Color(AppConfig.accent))
-                              .withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: (_messageIsSuccess
-                                    ? const Color(0xFF00E676)
-                                    : const Color(AppConfig.accent))
-                                .withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Text(
-                          _message,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: _messageIsSuccess
-                                ? const Color(0xFF00E676)
-                                : const Color(AppConfig.accent2),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (_showResendVerify)
-                      TextButton(
-                        onPressed: _busy ? null : _resendVerification,
-                        child: const Text(
-                          'Resend verification email',
-                          style: TextStyle(
-                            color: Color(AppConfig.accent2),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        ),
 
         const SizedBox(height: 14),
 
@@ -900,6 +1307,619 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildProfileCard(
+    AuthSession s, {
+    required Color card,
+    required Color textColor,
+    required Color muted,
+    required Color line,
+  }) {
+    final cover = _resolvedCoverUrl ?? s.coverUrl;
+    final isPresetCover = cover != null && cover.startsWith('preset:');
+    final isHttpCover = cover != null && cover.startsWith('http');
+    final avatar = _resolvedAvatarUrl ?? s.avatarUrl;
+    final normalizedAvatar =
+        avatar != null ? normalizeAvatarDisplayUrl(avatar) : null;
+    final joinedLabel = _formatJoined(s.joinedAt);
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Banner + overlapping PFP
+          SizedBox(
+            height: 158,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // Background Banner
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 122,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (isHttpCover)
+                        Image.network(
+                          cover,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: _bannerColorsForKey(null),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: _bannerColorsForKey(
+                                isPresetCover ? cover : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.12),
+                              Colors.black.withValues(alpha: 0.45),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: GestureDetector(
+                          onTap: _mediaBusy ? null : _openBannerSheet,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.56),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.3),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: const [
+                                Icon(
+                                  Icons.camera_alt_rounded,
+                                  color: Colors.white,
+                                  size: 14,
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  'Banner',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Overlapping Profile Photo (pfp)
+                Positioned(
+                  left: 16,
+                  bottom: 0,
+                  child: GestureDetector(
+                    onTap: _mediaBusy ? null : _openAvatarSheet,
+                    child: Stack(
+                      children: [
+                        Container(
+                          width: 78,
+                          height: 78,
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: card,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ClipOval(
+                            child: normalizedAvatar != null &&
+                                    normalizedAvatar.startsWith('http')
+                                ? Image.network(
+                                    normalizedAvatar,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        _initialAvatar(s.displayName),
+                                  )
+                                : _initialAvatar(s.displayName),
+                          ),
+                        ),
+                        Positioned(
+                          right: 0,
+                          bottom: 2,
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(AppConfig.accent),
+                              border: Border.all(color: card, width: 2),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt_rounded,
+                              color: Colors.white,
+                              size: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                if (_mediaBusy)
+                  const Positioned(
+                    right: 16,
+                    bottom: 8,
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Color(AppConfig.accent),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+
+          // Nickname, Username, Bio, Joined, Actions
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.displayName,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (s.username.isNotEmpty)
+                      Text(
+                        '@${s.username}',
+                        style: const TextStyle(
+                          color: Color(AppConfig.accent2),
+                          fontSize: 12.8,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    Text(
+                      s.email,
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  s.bio.isNotEmpty
+                      ? s.bio
+                      : 'Apna bio add karne ke liye Edit Profile dabayein.',
+                  style: TextStyle(
+                    color: s.bio.isNotEmpty ? textColor : muted,
+                    fontSize: 13.2,
+                    height: 1.4,
+                    fontStyle:
+                        s.bio.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _miniStat(
+                      '${widget.likedAnime.length}',
+                      'Liked',
+                      textColor,
+                      muted,
+                    ),
+                    const SizedBox(width: 18),
+                    _miniStat(
+                      '${widget.watchHistory.length}',
+                      'Watched',
+                      textColor,
+                      muted,
+                    ),
+                    const Spacer(),
+                    if (joinedLabel.isNotEmpty)
+                      Text(
+                        joinedLabel,
+                        style: TextStyle(color: muted, fontSize: 11.5),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GlassButton(
+                        label: 'Edit Profile',
+                        icon: Icons.edit_rounded,
+                        primary: true,
+                        expand: true,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        onPressed: _openEditProfileDialog,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GlassButton(
+                      label: 'Log out',
+                      icon: Icons.logout_rounded,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      onPressed: _logout,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _initialAvatar(String name) {
+    final letter = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'A';
+    return ColoredBox(
+      color: const Color(AppConfig.accent),
+      child: Center(
+        child: Text(
+          letter,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniStat(String value, String label, Color textColor, Color muted) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            color: textColor,
+            fontSize: 14.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            color: muted,
+            fontSize: 12.2,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAuthCard({
+    required bool isDark,
+    required Color card,
+    required Color surface,
+    required Color textColor,
+    required Color muted,
+    required Color line,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(AppConfig.accent).withValues(alpha: 0.16),
+                ),
+                child: const Icon(
+                  Icons.person_rounded,
+                  color: Color(AppConfig.accent2),
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _isSignup ? 'Create AniStream Account' : 'Welcome back',
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      _isSignup
+                          ? 'Apni profile, bio, pfp aur comments ke liye signup karein'
+                          : 'Email aur password se app mein seedha login karein',
+                      style: TextStyle(color: muted, fontSize: 11.8),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Login / Sign up segmented tabs
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: line),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      _isSignup = false;
+                      _message = '';
+                      _showResendVerify = false;
+                    }),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: !_isSignup
+                            ? const Color(AppConfig.accent).withValues(alpha: 0.78)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Text(
+                        'Log in',
+                        style: TextStyle(
+                          color: !_isSignup ? Colors.white : muted,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      _isSignup = true;
+                      _message = '';
+                      _showResendVerify = false;
+                    }),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _isSignup
+                            ? const Color(AppConfig.accent).withValues(alpha: 0.78)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Text(
+                        'Create account',
+                        style: TextStyle(
+                          color: _isSignup ? Colors.white : muted,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (_isSignup) ...[
+            _field(
+              _nameCtrl,
+              'Nickname / Full Name (e.g. Rohan Sharma)',
+              surface,
+              textColor,
+              muted,
+              line,
+            ),
+            const SizedBox(height: 9),
+          ],
+          _field(
+            _emailCtrl,
+            'Email address',
+            surface,
+            textColor,
+            muted,
+            line,
+            keyboard: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 9),
+          _field(
+            _passwordCtrl,
+            _isSignup ? 'Password (min 8 characters)' : 'Password',
+            surface,
+            textColor,
+            muted,
+            line,
+            obscure: _obscurePassword,
+            suffix: IconButton(
+              icon: Icon(
+                _obscurePassword
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_rounded,
+                color: muted,
+                size: 19,
+              ),
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
+          ),
+          if (!_isSignup)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _showForgotPasswordDialog,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Forgot password?',
+                  style: TextStyle(
+                    color: Color(AppConfig.accent2),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Note: Signup ke baad inbox/spam folder se email verify karke login karein.',
+                style: TextStyle(color: muted, fontSize: 11.5, height: 1.35),
+              ),
+            ),
+          const SizedBox(height: 12),
+          GlassButton(
+            label: _busy
+                ? 'Please wait...'
+                : (_isSignup ? 'Create account' : 'Log in'),
+            icon: _isSignup ? Icons.person_add_rounded : Icons.login_rounded,
+            primary: true,
+            expand: true,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            onPressed: _busy ? null : _submitAuth,
+          ),
+          if (_message.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: (_messageIsSuccess
+                        ? const Color(0xFF00E676)
+                        : const Color(AppConfig.accent))
+                    .withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: (_messageIsSuccess
+                          ? const Color(0xFF00E676)
+                          : const Color(AppConfig.accent))
+                      .withValues(alpha: 0.45),
+                ),
+              ),
+              child: Text(
+                _message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _messageIsSuccess
+                      ? const Color(0xFF00E676)
+                      : const Color(AppConfig.accent2),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+          if (_showResendVerify)
+            TextButton(
+              onPressed: _busy ? null : _resendVerification,
+              child: const Text(
+                'Resend verification email',
+                style: TextStyle(
+                  color: Color(AppConfig.accent2),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _label(String text, Color muted) {
+    return Text(
+      text,
+      style: TextStyle(
+        color: muted,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
   Widget _field(
     TextEditingController ctrl,
     String hint,
@@ -910,15 +1930,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     bool obscure = false,
     TextInputType? keyboard,
     Widget? suffix,
+    int maxLines = 1,
+    int? maxLength,
   }) {
     return TextField(
       controller: ctrl,
       obscureText: obscure,
       keyboardType: keyboard,
+      maxLines: obscure ? 1 : maxLines,
+      maxLength: maxLength,
       style: TextStyle(color: textColor, fontSize: 14),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: TextStyle(color: muted, fontSize: 13.5),
+        counterStyle: TextStyle(color: muted, fontSize: 11),
         suffixIcon: suffix,
         filled: true,
         fillColor: fill,

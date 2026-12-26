@@ -1,5 +1,6 @@
 package com.anistream.app
 
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -14,45 +16,13 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.anistream.app/native"
-    private var methodChannel: MethodChannel? = null
-    private var pendingAuthLink: String? = null
-
-    override fun onCreate(savedInstanceState: android.os.Bundle?) {
-        super.onCreate(savedInstanceState)
-        captureAuthLink(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        val link = extractAuthLink(intent)
-        if (link != null) {
-            val ch = methodChannel
-            if (ch != null) {
-                ch.invokeMethod("onAuthCallback", link)
-            } else {
-                pendingAuthLink = link
-            }
-        }
-    }
-
-    private fun extractAuthLink(intent: Intent?): String? {
-        val data = intent?.data ?: return null
-        return if (data.scheme?.lowercase() == "com.anistream.app" &&
-            data.host?.lowercase() == "login-callback"
-        ) {
-            data.toString()
-        } else {
-            null
-        }
-    }
-
-    private fun captureAuthLink(intent: Intent?) {
-        extractAuthLink(intent)?.let { pendingAuthLink = it }
-    }
+    private val pickImageRequestCode = 4201
+    private val maxImageBytes = 5 * 1024 * 1024 // 5 MB limit matching profile.js
+    private var pendingImageResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -63,15 +33,10 @@ class MainActivity : FlutterActivity() {
             AniPlayerViewFactory(flutterEngine.dartExecutor.binaryMessenger, this)
         )
 
-        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-        methodChannel = channel
-        channel.setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getInitialAuthLink" -> {
-                        val link = pendingAuthLink
-                        pendingAuthLink = null
-                        result.success(link)
-                    }
+                    "pickImage" -> handlePickImage(result)
                     "readPref" -> {
                         val key = call.argument<String>("key")
                         if (key == null) {
@@ -142,7 +107,7 @@ class MainActivity : FlutterActivity() {
                         try {
                             @Suppress("DEPRECATION")
                             val info = packageManager.getPackageInfo(packageName, 0)
-                            result.success(info.versionName ?: "2.6.0")
+                            result.success(info.versionName ?: "3.0.0")
                         } catch (_: Exception) {
                             result.success(null)
                         }
@@ -155,6 +120,87 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun handlePickImage(result: MethodChannel.Result) {
+        if (pendingImageResult != null) {
+            result.error("PICKER_BUSY", "Gallery pehle se khuli hai.", null)
+            return
+        }
+        pendingImageResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, pickImageRequestCode)
+        } catch (e: Exception) {
+            pendingImageResult = null
+            result.error("PICKER_FAILED", e.message ?: "Gallery nahi khuli.", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickImageRequestCode) return
+        val callback = pendingImageResult ?: return
+        pendingImageResult = null
+
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            callback.success(null)
+            return
+        }
+        val uri = data.data!!
+        var fileName = "image.jpg"
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && !cursor.isNull(idx)) {
+                            fileName = cursor.getString(idx)
+                        }
+                    }
+                }
+        } catch (_: Exception) {}
+
+        val mimeType = contentResolver.getType(uri) ?: "image/jpeg"
+        if (!mimeType.startsWith("image/")) {
+            callback.error("INVALID_TYPE", "Valid image select karein.", null)
+            return
+        }
+
+        try {
+            val out = ByteArrayOutputStream()
+            var total = 0
+            contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxImageBytes) {
+                        callback.error("TOO_LARGE", "Image 5 MB se chhoti honi chahiye.", null)
+                        return
+                    }
+                    out.write(buf, 0, read)
+                }
+            } ?: run {
+                callback.error("OPEN_FAILED", "Image open nahi hui.", null)
+                return
+            }
+            callback.success(
+                mapOf(
+                    "name" to fileName,
+                    "mimeType" to mimeType,
+                    "bytes" to out.toByteArray()
+                )
+            )
+        } catch (e: Exception) {
+            callback.error("READ_FAILED", e.message ?: "Image read nahi hui.", null)
+        }
     }
 
     private fun setFullscreen(enabled: Boolean) {

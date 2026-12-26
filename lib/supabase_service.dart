@@ -30,6 +30,7 @@ class SupabaseService {
   static const String _themeKey = 'anistream_theme_mode';
 
   final http.Client _client;
+  final Map<String, String> _signedUrlCache = {};
   AuthSession? _session;
   String? _voterId;
 
@@ -51,6 +52,31 @@ class SupabaseService {
       }
     } catch (_) {}
     return '$fallback (HTTP ${r.statusCode})';
+  }
+
+  String _friendlyAuthError(http.Response r, String fallback) {
+    final raw = _err(r, fallback);
+    final lower = raw.toLowerCase();
+    if (lower.contains('invalid login credentials')) {
+      return 'Email ya password galat hai. Agar account abhi banaya hai to pehle email verify karein.';
+    }
+    if (lower.contains('email not confirmed')) {
+      return 'Email abhi verify nahi hua hai! Apna inbox/spam folder check karein ya neeche se verification link dobara bhejein.';
+    }
+    if (lower.contains('user already registered') ||
+        lower.contains('already been registered')) {
+      return 'Yeh email pehle se registered hai! Login karein ya Forgot Password use karein.';
+    }
+    if (lower.contains('password should be at least')) {
+      return 'Password kam se kam 8 characters ka hona chahiye.';
+    }
+    if (lower.contains('rate limit') || r.statusCode == 429) {
+      return 'Bahut zyada requests ho gayi hain. Thodi der baad dobara try karein.';
+    }
+    if (lower.contains('unable to validate email') || lower.contains('invalid email')) {
+      return 'Sahi email address daalein.';
+    }
+    return raw;
   }
 
   Future<bool> loadIsLightMode() async {
@@ -126,31 +152,6 @@ class SupabaseService {
     }
   }
 
-  String _friendlyAuthError(http.Response r, String fallback) {
-    final raw = _err(r, fallback);
-    final lower = raw.toLowerCase();
-    if (lower.contains('invalid login credentials')) {
-      return 'Email ya password galat hai. Agar account abhi banaya hai to pehle email verify karein.';
-    }
-    if (lower.contains('email not confirmed')) {
-      return 'Email abhi verify nahi hua hai! Apna inbox/spam folder check karein ya neeche se verification link dobara bhejein.';
-    }
-    if (lower.contains('user already registered') ||
-        lower.contains('already been registered')) {
-      return 'Yeh email pehle se registered hai! Login karein ya Forgot Password use karein.';
-    }
-    if (lower.contains('password should be at least')) {
-      return 'Password kam se kam 8 characters ka hona chahiye.';
-    }
-    if (lower.contains('rate limit') || r.statusCode == 429) {
-      return 'Bahut zyada requests ho gayi hain. Thodi der baad dobara try karein.';
-    }
-    if (lower.contains('unable to validate email') || lower.contains('invalid email')) {
-      return 'Sahi email address daalein.';
-    }
-    return raw;
-  }
-
   Future<AuthSession> signIn(String email, String password) async {
     final res = await _client.post(
       Uri.parse('$_base/auth/v1/token?grant_type=password'),
@@ -158,8 +159,7 @@ class SupabaseService {
       body: jsonEncode({'email': email.trim(), 'password': password}),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      final msg = _friendlyAuthError(res, 'Login nahi hua');
-      throw AniStreamException(msg);
+      throw AniStreamException(_friendlyAuthError(res, 'Login nahi hua'));
     }
     final session = AuthSession.fromJson(
       jsonDecode(res.body) as Map<String, dynamic>,
@@ -169,13 +169,16 @@ class SupabaseService {
     return session;
   }
 
-  Future<bool> signUp(String email, String password, String name) async {
-    final trimmedName = name.trim();
+  Future<bool> signUp(String email, String password, String nickname) async {
+    final trimmedName = nickname.trim();
     final rawUsername = trimmedName.replaceAll(RegExp(r'\s+'), '_');
     final safeUsername = rawUsername.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '');
+    final finalUsername = safeUsername.length >= 3
+        ? (safeUsername.length > 24 ? safeUsername.substring(0, 24) : safeUsername)
+        : 'user_${1000 + Random().nextInt(9000)}';
     final seeds = ['Luffy', 'Zoro', 'Naruto', 'Gojo'];
-    final seed = seeds[Random().nextInt(seeds.length)];
-    final defaultAvatar = 'https://api.dicebear.com/7.x/bottts/svg?seed=$seed';
+    final defaultAvatar =
+        'https://api.dicebear.com/7.x/bottts/png?seed=${seeds[Random().nextInt(seeds.length)]}&size=256';
 
     final uri = Uri.parse('$_base/auth/v1/signup').replace(
       queryParameters: {'redirect_to': AppConfig.webProfileRedirect},
@@ -189,7 +192,7 @@ class SupabaseService {
         'data': {
           'full_name': trimmedName,
           'name': trimmedName,
-          'username': safeUsername.length >= 3 ? safeUsername : 'user_${Random().nextInt(9999)}',
+          'username': finalUsername,
           'bio': '',
           'private_profile': true,
           'avatar_url': defaultAvatar,
@@ -249,65 +252,6 @@ class SupabaseService {
     }
   }
 
-  /// Builds the Supabase Google OAuth URL that redirects back into the app.
-  String buildGoogleOAuthUrl() {
-    return Uri.parse('$_base/auth/v1/authorize').replace(
-      queryParameters: {
-        'provider': 'google',
-        'redirect_to': AppConfig.authRedirectUri,
-      },
-    ).toString();
-  }
-
-  /// Completes Google OAuth from either an implicit hash callback
-  /// (`#access_token=...&refresh_token=...`) or an error callback.
-  Future<AuthSession> completeOAuthCallback(String callbackUrl) async {
-    final uri = Uri.parse(callbackUrl);
-    final fragmentParams = uri.fragment.isNotEmpty
-        ? Uri.splitQueryString(uri.fragment)
-        : <String, String>{};
-    final params = <String, String>{
-      ...uri.queryParameters,
-      ...fragmentParams,
-    };
-
-    final oauthError = params['error_description'] ?? params['error'];
-    if (oauthError != null && oauthError.isNotEmpty) {
-      throw AniStreamException('Google login fail hua: $oauthError');
-    }
-
-    final accessToken = params['access_token'];
-    final refreshToken = params['refresh_token'];
-    if (accessToken == null || accessToken.isEmpty || refreshToken == null) {
-      throw const AniStreamException(
-        'Google login token nahi mila. Dobara try karein.',
-      );
-    }
-
-    final expiresIn = int.tryParse(params['expires_in'] ?? '') ?? 3600;
-    final userRes = await _client.get(
-      Uri.parse('$_base/auth/v1/user'),
-      headers: _headers(token: accessToken),
-    );
-    if (userRes.statusCode < 200 || userRes.statusCode >= 300) {
-      throw AniStreamException(
-        _friendlyAuthError(userRes, 'Google user info nahi mili'),
-      );
-    }
-    final userMap = jsonDecode(userRes.body) as Map<String, dynamic>;
-    final session = AuthSession.fromJson({
-      'access_token': accessToken,
-      'refresh_token': refreshToken,
-      'expires_in': expiresIn,
-      'user': userMap,
-    });
-    if (session == null) {
-      throw const AniStreamException('Google login session nahi ban paaya.');
-    }
-    await _saveSession(session);
-    return session;
-  }
-
   Future<void> signOut() async {
     final s = _session;
     if (s != null) {
@@ -319,6 +263,228 @@ class SupabaseService {
       } catch (_) {}
     }
     await _saveSession(null);
+  }
+
+  // ---------- PROFILE (PFP, BANNER, NICKNAME, BIO) ----------
+
+  Future<String?> resolveAvatarUrl(String? path, String? directUrl) async {
+    if (path != null && path.trim().isNotEmpty) {
+      final clean = path.trim();
+      final cached = _signedUrlCache[clean];
+      if (cached != null) return cached;
+      final signed = await _createSignedAvatarUrl(clean);
+      if (signed != null) {
+        _signedUrlCache[clean] = signed;
+        return signed;
+      }
+      return '$_base/storage/v1/object/public/avatars/$clean';
+    }
+    if (directUrl != null && directUrl.trim().isNotEmpty) {
+      return normalizeAvatarDisplayUrl(directUrl);
+    }
+    return null;
+  }
+
+  Future<String?> _createSignedAvatarUrl(String path) async {
+    try {
+      final encoded = path.split('/').map(Uri.encodeComponent).join('/');
+      final res = await _client.post(
+        Uri.parse('$_base/storage/v1/object/sign/avatars/$encoded'),
+        headers: {
+          ..._headers(token: _session?.accessToken),
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'expiresIn': 3600}),
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        final signedPath = decoded['signedURL'] as String?;
+        if (signedPath != null && signedPath.isNotEmpty) {
+          if (signedPath.startsWith('http')) return signedPath;
+          return '$_base/storage/v1$signedPath';
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String> _uploadToAvatarsBucket(PickedImage image, String path) async {
+    final s = await getSession();
+    if (s == null) {
+      throw const AniStreamException('Upload ke liye pehle login karein.');
+    }
+    final encoded = path.split('/').map(Uri.encodeComponent).join('/');
+    final res = await _client.post(
+      Uri.parse('$_base/storage/v1/object/avatars/$encoded'),
+      headers: {
+        ..._headers(token: s.accessToken),
+        'Content-Type': image.mimeType,
+        'x-upsert': 'false',
+      },
+      body: image.bytes,
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Image upload nahi hui'));
+    }
+    return path;
+  }
+
+  Future<void> _deleteFromAvatarsBucket(String path) async {
+    final s = await getSession();
+    if (s == null || path.trim().isEmpty) return;
+    try {
+      await _client.delete(
+        Uri.parse('$_base/storage/v1/object/avatars'),
+        headers: {
+          ..._headers(token: s.accessToken),
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'prefixes': [path.trim()],
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<AuthSession> _updateUserMetadata(Map<String, dynamic> dataPatch) async {
+    final s = await getSession();
+    if (s == null) {
+      throw const AniStreamException('Pehle login karein.');
+    }
+    final res = await _client.put(
+      Uri.parse('$_base/auth/v1/user'),
+      headers: {
+        ..._headers(token: s.accessToken),
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'data': dataPatch}),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_friendlyAuthError(res, 'Profile save nahi hua'));
+    }
+    final userJson = jsonDecode(res.body) as Map<String, dynamic>;
+    final updated = AuthSession.fromJson({
+      'access_token': s.accessToken,
+      'refresh_token': s.refreshToken,
+      'expires_at': s.expiresAt,
+      'user': userJson,
+    });
+    if (updated == null) {
+      throw const AniStreamException('Updated profile parse nahi hua.');
+    }
+    await _saveSession(updated);
+    return updated;
+  }
+
+  Future<AuthSession> updateProfileDetails({
+    required String nickname,
+    required String username,
+    required String bio,
+    String? presetAvatarUrl,
+    String? presetCoverUrl,
+  }) async {
+    final cleanName = nickname.trim();
+    final cleanUser = username.trim().replaceAll(RegExp(r'\s+'), '_');
+    final cleanBio = bio.trim();
+    final patch = <String, dynamic>{
+      'full_name': cleanName,
+      'name': cleanName,
+      'username': cleanUser,
+      'bio': cleanBio,
+    };
+    if (presetAvatarUrl != null) {
+      patch['avatar_url'] = presetAvatarUrl;
+      patch['avatar_path'] = null;
+    }
+    if (presetCoverUrl != null) {
+      patch['cover_url'] = presetCoverUrl;
+      patch['cover_path'] = null;
+    }
+
+    final updated = await _updateUserMetadata(patch);
+
+    // Best-effort sync to public.profiles table (matches login.html)
+    try {
+      await _client.post(
+        Uri.parse('$_base/rest/v1/profiles').replace(
+          queryParameters: {'on_conflict': 'id'},
+        ),
+        headers: {
+          ..._headers(token: updated.accessToken),
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates',
+        },
+        body: jsonEncode({
+          'id': updated.userId,
+          'name': cleanName,
+          'avatar_url': updated.avatarUrl,
+          'updated_at': DateTime.now().toIso8601String(),
+        }),
+      );
+    } catch (_) {}
+
+    return updated;
+  }
+
+  Future<AuthSession> uploadAvatarImage(PickedImage image) async {
+    final s = await getSession();
+    if (s == null) throw const AniStreamException('Pehle login karein.');
+    final oldPath = s.avatarPath;
+    final path =
+        '${s.userId}/${DateTime.now().millisecondsSinceEpoch}.${image.extension}';
+    await _uploadToAvatarsBucket(image, path);
+    try {
+      final updated = await _updateUserMetadata({
+        'avatar_path': path,
+      });
+      _signedUrlCache.remove(path);
+      if (oldPath != null && oldPath != path) {
+        await _deleteFromAvatarsBucket(oldPath);
+      }
+      return updated;
+    } catch (e) {
+      await _deleteFromAvatarsBucket(path);
+      rethrow;
+    }
+  }
+
+  Future<AuthSession> uploadCoverImage(PickedImage image) async {
+    final s = await getSession();
+    if (s == null) throw const AniStreamException('Pehle login karein.');
+    final oldPath = s.coverPath;
+    final path =
+        '${s.userId}/cover-${DateTime.now().millisecondsSinceEpoch}.${image.extension}';
+    await _uploadToAvatarsBucket(image, path);
+    try {
+      final updated = await _updateUserMetadata({
+        'cover_path': path,
+        'cover_url': null,
+      });
+      _signedUrlCache.remove(path);
+      if (oldPath != null && oldPath != path) {
+        await _deleteFromAvatarsBucket(oldPath);
+      }
+      return updated;
+    } catch (e) {
+      await _deleteFromAvatarsBucket(path);
+      rethrow;
+    }
+  }
+
+  Future<AuthSession> removeCover() async {
+    final s = await getSession();
+    if (s == null) throw const AniStreamException('Pehle login karein.');
+    final oldPath = s.coverPath;
+    final updated = await _updateUserMetadata({
+      'cover_path': null,
+      'cover_url': null,
+    });
+    if (oldPath != null) {
+      _signedUrlCache.remove(oldPath);
+      await _deleteFromAvatarsBucket(oldPath);
+    }
+    return updated;
   }
 
   // ---------- CATALOG ----------
@@ -366,7 +532,6 @@ class SupabaseService {
   }
 
   Future<List<EpisodeGroup>> fetchEpisodesForAnime(AnimeItem anime) async {
-    // Query all 3 episode tables in parallel and merge cleanly by (season, episodeNumber)
     final results = await Future.wait([
       _safeGet('episodes', {
         'select': 'episode_number,episode_title,video_url',
@@ -591,26 +756,47 @@ class SupabaseService {
     }
   }
 
-  // ---------- COMMENTS ----------
+  // ---------- COMMENTS & THREADED REPLIES ----------
 
   Future<List<CommentItem>> fetchComments(String animeId) async {
     final rows = await _safeGet('anime_comments', {
       'select': '*',
       'anime_id': 'eq.$animeId',
       'order': 'created_at.desc',
-      'limit': '100',
+      'limit': '200',
     });
-    return rows.map((r) => CommentItem.fromJson(r, _base)).toList();
+    final items = <CommentItem>[];
+    for (final r in rows) {
+      final path = (r['user_avatar_path'] as String?)?.trim();
+      String? signed;
+      if (path != null && path.isNotEmpty) {
+        signed = await resolveAvatarUrl(path, null);
+      }
+      items.add(CommentItem.fromJson(r, _base, resolvedSignedAvatar: signed));
+    }
+    return items;
   }
 
   Future<void> postComment({
     required String animeId,
     required String text,
+    String? parentId,
+    String? replyToName,
   }) async {
     final s = await getSession();
     if (s == null) {
-      throw const AniStreamException('Comment karne ke liye pehle Profile tab se login karein.');
+      throw const AniStreamException(
+        'Comment ya reply karne ke liye pehle Profile icon se login karein.',
+      );
     }
+    final formattedText = (parentId != null && replyToName != null)
+        ? CommentItem.formatReplyText(
+            parentId: parentId,
+            replyToName: replyToName,
+            text: text,
+          )
+        : text.trim();
+
     final res = await _client.post(
       Uri.parse('$_base/rest/v1/anime_comments'),
       headers: {
@@ -621,9 +807,9 @@ class SupabaseService {
         'anime_id': animeId,
         'user_id': s.userId,
         'user_name': s.displayName,
-        'user_avatar_path': null,
-        'user_avatar_url': null,
-        'comment_text': text.trim(),
+        'user_avatar_path': s.avatarPath,
+        'user_avatar_url': s.avatarPath != null ? null : s.avatarUrl,
+        'comment_text': formattedText,
       }),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {

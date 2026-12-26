@@ -1,6 +1,5 @@
 import 'package:anistream_app/main.dart';
 import 'package:anistream_app/models.dart';
-import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
@@ -100,11 +99,79 @@ void main() {
     expect(same, isNull);
   });
 
-  test('buildGoogleOAuthUrl uses Google provider and custom app redirect', () {
-    final service = SupabaseService();
-    final url = service.buildGoogleOAuthUrl();
-    expect(url, contains('/auth/v1/authorize'));
-    expect(url, contains('provider=google'));
-    expect(url, contains('com.anistream.app'));
+  test('CommentItem formats and parses threaded reply prefix cleanly', () {
+    final encoded = CommentItem.formatReplyText(
+      parentId: '22',
+      replyToName: 'Mohit K',
+      text: 'Bilkul mast episode tha!',
+    );
+    expect(encoded, '[reply:22:@Mohit K] Bilkul mast episode tha!');
+
+    final item = CommentItem.fromJson(
+      {
+        'id': '23',
+        'anime_id': 'naruto',
+        'user_name': 'Rohan',
+        'comment_text': encoded,
+        'created_at': '2026-12-26T16:00:00Z',
+        'user_avatar_url': 'https://api.dicebear.com/7.x/bottts/svg?seed=Gojo',
+      },
+      'https://example.supabase.co',
+    );
+    expect(item.isReply, isTrue);
+    expect(item.parentId, '22');
+    expect(item.replyToName, 'Mohit K');
+    expect(item.body, 'Bilkul mast episode tha!');
+    expect(
+      item.avatarUrl,
+      'https://api.dicebear.com/7.x/bottts/png?seed=Gojo&size=256',
+    );
+  });
+
+  test('normalizeAvatarDisplayUrl converts DiceBear svg URLs to png', () {
+    expect(
+      normalizeAvatarDisplayUrl(
+        'https://api.dicebear.com/7.x/bottts/svg?seed=Luffy',
+      ),
+      'https://api.dicebear.com/7.x/bottts/png?seed=Luffy&size=256',
+    );
+    expect(
+      normalizeAvatarDisplayUrl('https://cdn.example.com/photo.jpg'),
+      'https://cdn.example.com/photo.jpg',
+    );
+  });
+
+  test('AuthSession.copyWith updates nickname, username, bio, and media', () {
+    const base = AuthSession(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      expiresAt: 9999999999,
+      userId: 'u1',
+      email: 'test@example.com',
+      displayName: 'Old Name',
+    );
+    final updated = base.copyWith(
+      displayName: 'Rohan',
+      username: 'otaku_rohan',
+      bio: 'One Piece fan',
+      coverUrl: 'preset:crimson',
+    );
+    expect(updated.displayName, 'Rohan');
+    expect(updated.username, 'otaku_rohan');
+    expect(updated.bio, 'One Piece fan');
+    expect(updated.coverUrl, 'preset:crimson');
+    expect(updated.email, 'test@example.com');
+  });
+
+  testWidgets('Profile screen removes Google login and keeps email/password auth', (tester) async {
+    await tester.pumpWidget(const AniStreamApp());
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.person_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Continue with Google'), findsNothing);
+    expect(find.text('Log in'), findsWidgets);
+    expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
   });
 }

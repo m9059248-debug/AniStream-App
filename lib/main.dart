@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'models.dart';
-import 'native_bridge.dart';
 import 'screens/anime_details_screen.dart';
 import 'screens/catalog_screen.dart';
 import 'screens/fan_dub_screen.dart';
@@ -163,13 +162,8 @@ class _AniStreamShellState extends State<AniStreamShell> {
   void initState() {
     super.initState();
     _loadAll();
-    NativeBridge.setAuthCallbackHandler(_handleOAuthCallback);
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final initialLink = await NativeBridge.getInitialAuthLink();
-      if (initialLink != null && initialLink.isNotEmpty) {
-        await _handleOAuthCallback(initialLink);
-      }
-      await _checkForUpdate(manual: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkForUpdate(manual: false);
     });
   }
 
@@ -177,22 +171,6 @@ class _AniStreamShellState extends State<AniStreamShell> {
   void dispose() {
     _sessionNotifier.dispose();
     super.dispose();
-  }
-
-  Future<void> _handleOAuthCallback(String url) async {
-    try {
-      await widget.supabase.completeOAuthCallback(url);
-      await _refreshAuth();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('✅ Google login ho gaya!')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
-    }
   }
 
   Future<void> _checkForUpdate({

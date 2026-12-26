@@ -1,3 +1,16 @@
+/// Converts DiceBear SVG URLs to PNG so Flutter's native image decoder renders them.
+String normalizeAvatarDisplayUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.contains('api.dicebear.com/') && trimmed.contains('/svg')) {
+    var updated = trimmed.replaceFirst('/svg', '/png');
+    if (!updated.contains('size=')) {
+      updated += updated.contains('?') ? '&size=256' : '?size=256';
+    }
+    return updated;
+  }
+  return trimmed;
+}
+
 class AnimeItem {
   const AnimeItem({
     required this.animeId,
@@ -149,7 +162,16 @@ class CommentItem {
     required this.createdAt,
     this.adminReply,
     this.avatarUrl,
+    this.avatarPath,
+    this.parentId,
+    this.replyToName,
+    this.displayText,
   });
+
+  static final RegExp replyPrefixRegex = RegExp(
+    r'^\[reply:([^:\]]+):@([^\]]+)\]\s*(.*)$',
+    dotAll: true,
+  );
 
   final String id;
   final String animeId;
@@ -158,26 +180,71 @@ class CommentItem {
   final String createdAt;
   final String? adminReply;
   final String? avatarUrl;
+  final String? avatarPath;
+  final String? parentId;
+  final String? replyToName;
+  final String? displayText;
 
-  factory CommentItem.fromJson(Map<String, dynamic> json, String supabaseUrl) {
+  bool get isReply => parentId != null && parentId!.isNotEmpty;
+  String get body => displayText ?? commentText;
+
+  String get relativeTime {
+    final dt = DateTime.tryParse(createdAt)?.toLocal();
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 60) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 30) return '${diff.inDays}d ago';
+    return '${dt.day}/${dt.month}/${dt.year}';
+  }
+
+  static String formatReplyText({
+    required String parentId,
+    required String replyToName,
+    required String text,
+  }) {
+    final cleanName = replyToName.replaceAll(']', '').replaceAll(':', ' ').trim();
+    return '[reply:$parentId:@$cleanName] ${text.trim()}';
+  }
+
+  factory CommentItem.fromJson(
+    Map<String, dynamic> json,
+    String supabaseUrl, {
+    String? resolvedSignedAvatar,
+  }) {
+    final rawText = (json['comment_text'] ?? '').toString();
+    final replyMatch = replyPrefixRegex.firstMatch(rawText);
+    final parentId = replyMatch?.group(1)?.trim();
+    final replyToName = replyMatch?.group(2)?.trim();
+    final cleanBody = replyMatch != null
+        ? (replyMatch.group(3) ?? '').trim()
+        : rawText;
+
     final directAvatar = json['user_avatar_url'] as String?;
-    final avatarPath = json['user_avatar_path'] as String?;
+    final avatarPath = (json['user_avatar_path'] as String?)?.trim();
     String? resolved;
-    if (directAvatar != null && directAvatar.trim().isNotEmpty) {
-      resolved = directAvatar.trim();
-    } else if (avatarPath != null && avatarPath.trim().isNotEmpty) {
-      resolved = '$supabaseUrl/storage/v1/object/public/avatars/${avatarPath.trim()}';
+    if (resolvedSignedAvatar != null && resolvedSignedAvatar.isNotEmpty) {
+      resolved = resolvedSignedAvatar;
+    } else if (directAvatar != null && directAvatar.trim().isNotEmpty) {
+      resolved = normalizeAvatarDisplayUrl(directAvatar.trim());
+    } else if (avatarPath != null && avatarPath.isNotEmpty) {
+      resolved = '$supabaseUrl/storage/v1/object/public/avatars/$avatarPath';
     }
     return CommentItem(
       id: (json['id'] ?? '').toString(),
       animeId: (json['anime_id'] ?? '').toString(),
       userName: (json['user_name'] ?? 'Anime Fan').toString(),
-      commentText: (json['comment_text'] ?? '').toString(),
+      commentText: rawText,
       createdAt: (json['created_at'] ?? '').toString(),
       adminReply: (json['admin_reply'] as String?)?.trim().isEmpty == true
           ? null
           : json['admin_reply'] as String?,
       avatarUrl: resolved,
+      avatarPath: (avatarPath != null && avatarPath.isNotEmpty) ? avatarPath : null,
+      parentId: parentId,
+      replyToName: replyToName,
+      displayText: cleanBody,
     );
   }
 }
@@ -230,6 +297,13 @@ class AuthSession {
     required this.userId,
     required this.email,
     required this.displayName,
+    this.username = '',
+    this.bio = '',
+    this.avatarPath,
+    this.avatarUrl,
+    this.coverPath,
+    this.coverUrl,
+    this.joinedAt = '',
   });
 
   final String accessToken;
@@ -238,9 +312,49 @@ class AuthSession {
   final String userId;
   final String email;
   final String displayName;
+  final String username;
+  final String bio;
+  final String? avatarPath;
+  final String? avatarUrl;
+  final String? coverPath;
+  final String? coverUrl;
+  final String joinedAt;
 
   bool get isExpiringSoon =>
       expiresAt <= (DateTime.now().millisecondsSinceEpoch ~/ 1000) + 60;
+
+  AuthSession copyWith({
+    String? accessToken,
+    String? refreshToken,
+    int? expiresAt,
+    String? displayName,
+    String? username,
+    String? bio,
+    String? avatarPath,
+    String? avatarUrl,
+    String? coverPath,
+    String? coverUrl,
+    bool clearAvatarPath = false,
+    bool clearAvatarUrl = false,
+    bool clearCoverPath = false,
+    bool clearCoverUrl = false,
+  }) {
+    return AuthSession(
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      expiresAt: expiresAt ?? this.expiresAt,
+      userId: userId,
+      email: email,
+      displayName: displayName ?? this.displayName,
+      username: username ?? this.username,
+      bio: bio ?? this.bio,
+      avatarPath: clearAvatarPath ? null : (avatarPath ?? this.avatarPath),
+      avatarUrl: clearAvatarUrl ? null : (avatarUrl ?? this.avatarUrl),
+      coverPath: clearCoverPath ? null : (coverPath ?? this.coverPath),
+      coverUrl: clearCoverUrl ? null : (coverUrl ?? this.coverUrl),
+      joinedAt: joinedAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'access_token': accessToken,
@@ -249,6 +363,13 @@ class AuthSession {
         'user_id': userId,
         'email': email,
         'display_name': displayName,
+        'username': username,
+        'bio': bio,
+        'avatar_path': avatarPath,
+        'avatar_url': avatarUrl,
+        'cover_path': coverPath,
+        'cover_url': coverUrl,
+        'joined_at': joinedAt,
       };
 
   static AuthSession? fromJson(Map<String, dynamic> json) {
@@ -261,10 +382,27 @@ class AuthSession {
     }
     final email = (json['email'] as String?) ?? (user?['email'] as String?) ?? '';
     final meta = user?['user_metadata'] as Map<String, dynamic>?;
-    final displayName = (json['display_name'] as String?) ??
+    final rawName = (json['display_name'] as String?) ??
         (meta?['full_name'] as String?) ??
         (meta?['name'] as String?) ??
+        (meta?['username'] as String?) ??
         email.split('@').first;
+    final username = (json['username'] as String?) ??
+        (meta?['username'] as String?) ??
+        '';
+    final bio = (json['bio'] as String?) ?? (meta?['bio'] as String?) ?? '';
+    final avatarPath = (json['avatar_path'] as String?) ??
+        (meta?['avatar_path'] as String?);
+    final avatarUrl = (json['avatar_url'] as String?) ??
+        (meta?['avatar_url'] as String?) ??
+        (meta?['picture'] as String?);
+    final coverPath = (json['cover_path'] as String?) ??
+        (meta?['cover_path'] as String?);
+    final coverUrl = (json['cover_url'] as String?) ??
+        (meta?['cover_url'] as String?);
+    final joinedAt = (json['joined_at'] as String?) ??
+        (user?['created_at'] as String?) ??
+        '';
     final expiresIn = (json['expires_in'] as num?)?.toInt() ?? 3600;
     final expiresAt = (json['expires_at'] as num?)?.toInt() ??
         ((DateTime.now().millisecondsSinceEpoch ~/ 1000) + expiresIn);
@@ -274,7 +412,22 @@ class AuthSession {
       expiresAt: expiresAt,
       userId: userId,
       email: email,
-      displayName: displayName.isEmpty ? 'Anime Fan' : displayName,
+      displayName: rawName.trim().isEmpty ? 'Anime Fan' : rawName.trim(),
+      username: username.trim(),
+      bio: bio.trim(),
+      avatarPath: (avatarPath != null && avatarPath.trim().isNotEmpty)
+          ? avatarPath.trim()
+          : null,
+      avatarUrl: (avatarUrl != null && avatarUrl.trim().isNotEmpty)
+          ? avatarUrl.trim()
+          : null,
+      coverPath: (coverPath != null && coverPath.trim().isNotEmpty)
+          ? coverPath.trim()
+          : null,
+      coverUrl: (coverUrl != null && coverUrl.trim().isNotEmpty)
+          ? coverUrl.trim()
+          : null,
+      joinedAt: joinedAt,
     );
   }
 }

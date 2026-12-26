@@ -1,9 +1,44 @@
 import 'package:flutter/services.dart';
 
+class PickedImage {
+  const PickedImage({
+    required this.name,
+    required this.mimeType,
+    required this.bytes,
+  });
+
+  final String name;
+  final String mimeType;
+  final Uint8List bytes;
+
+  String get extension {
+    final m = RegExp(r'\.([a-z0-9]{1,8})$', caseSensitive: false).firstMatch(name);
+    final ext = m?.group(1)?.toLowerCase();
+    if (ext != null && ['jpg', 'jpeg', 'png', 'webp', 'gif'].contains(ext)) {
+      return ext;
+    }
+    if (mimeType.contains('png')) return 'png';
+    if (mimeType.contains('webp')) return 'webp';
+    return 'jpg';
+  }
+}
+
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel(
     'com.anistream.app/native',
   );
+
+  static Future<PickedImage?> pickImage() async {
+    final res = await _channel.invokeMapMethod<String, dynamic>('pickImage');
+    if (res == null) return null;
+    final bytes = res['bytes'];
+    if (bytes is! Uint8List || bytes.isEmpty) return null;
+    return PickedImage(
+      name: (res['name'] as String?) ?? 'image.jpg',
+      mimeType: (res['mimeType'] as String?) ?? 'image/jpeg',
+      bytes: bytes,
+    );
+  }
 
   static Future<String?> readPref(String key) async {
     try {
@@ -59,21 +94,5 @@ class NativeBridge {
     } catch (_) {
       return null;
     }
-  }
-
-  static Future<String?> getInitialAuthLink() async {
-    try {
-      return await _channel.invokeMethod<String>('getInitialAuthLink');
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static void setAuthCallbackHandler(void Function(String url) onCallback) {
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'onAuthCallback' && call.arguments is String) {
-        onCallback(call.arguments as String);
-      }
-    });
   }
 }
