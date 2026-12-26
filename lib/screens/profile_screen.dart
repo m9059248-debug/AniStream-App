@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../models.dart';
+import '../native_bridge.dart';
 import '../supabase_service.dart';
+import '../widgets/player_view.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -235,12 +237,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 14),
 
         // Theme setting tile
-        Container(
-          decoration: BoxDecoration(
-            color: card,
+        Material(
+          color: card,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: line),
+            side: BorderSide(color: line),
           ),
+          clipBehavior: Clip.antiAlias,
           child: ListTile(
             leading: Icon(
               widget.isLightMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
@@ -259,6 +262,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
               activeThumbColor: const Color(AppConfig.accent),
               onChanged: (_) => widget.onToggleTheme(),
             ),
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // Built-in AbyssPlayer iframe test tile (from player-oifh0u.html)
+        Material(
+          color: card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: const Icon(
+              Icons.play_circle_fill_rounded,
+              color: Color(AppConfig.accent),
+            ),
+            title: Text(
+              'AbyssPlayer Embed',
+              style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              'player.abyssplayer.com/gpWACWwjd',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: muted, fontSize: 12),
+            ),
+            trailing: Icon(Icons.chevron_right_rounded, color: muted),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const _AbyssPlayerTestScreen(
+                    streamUrl: 'https://player.abyssplayer.com/gpWACWwjd',
+                  ),
+                ),
+              );
+            },
           ),
         ),
 
@@ -440,6 +481,143 @@ class _ProfileScreenState extends State<ProfileScreen> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Color(AppConfig.accent)),
+        ),
+      ),
+    );
+  }
+}
+
+class _AbyssPlayerTestScreen extends StatefulWidget {
+  const _AbyssPlayerTestScreen({required this.streamUrl});
+  final String streamUrl;
+
+  @override
+  State<_AbyssPlayerTestScreen> createState() => _AbyssPlayerTestScreenState();
+}
+
+class _AbyssPlayerTestScreenState extends State<_AbyssPlayerTestScreen> {
+  bool _isFullscreen = false;
+
+  @override
+  void dispose() {
+    if (_isFullscreen) {
+      NativeBridge.setFullscreenMode(false);
+    }
+    super.dispose();
+  }
+
+  void _toggleFullscreen(bool enabled) {
+    if (_isFullscreen == enabled) return;
+    setState(() => _isFullscreen = enabled);
+    NativeBridge.setFullscreenMode(enabled);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = Color(isDark ? AppConfig.bgDark : AppConfig.bgLight);
+    final surface = Color(isDark ? AppConfig.surfaceDark : AppConfig.surfaceLight);
+    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
+    final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
+
+    if (_isFullscreen) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _toggleFullscreen(false);
+        },
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: AniPlayerView(
+                  streamUrl: widget.streamUrl,
+                  onFullscreenChanged: _toggleFullscreen,
+                ),
+              ),
+              Positioned(
+                top: 12,
+                left: 12,
+                child: IconButton(
+                  onPressed: () => _toggleFullscreen(false),
+                  icon: const Icon(
+                    Icons.fullscreen_exit_rounded,
+                    color: Colors.white,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              height: 50,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: surface,
+                border: Border(bottom: BorderSide(color: line)),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.arrow_back_rounded, color: textColor),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  Expanded(
+                    child: Text(
+                      'AbyssPlayer Embed',
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Fullscreen',
+                    icon: Icon(Icons.fullscreen_rounded, color: textColor),
+                    onPressed: () => _toggleFullscreen(true),
+                  ),
+                ],
+              ),
+            ),
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Container(
+                color: Colors.black,
+                child: AniPlayerView(
+                  streamUrl: widget.streamUrl,
+                  onFullscreenChanged: _toggleFullscreen,
+                ),
+              ),
+            ),
+            const Expanded(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text(
+                    'Ad-free AbyssPlayer iframe embed (auto mirror domain fallback active).',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(AppConfig.mutedDark),
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

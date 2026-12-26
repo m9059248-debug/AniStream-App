@@ -243,7 +243,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
       backgroundColor: bg,
       body: SafeArea(
         top: true,
-        bottom: true,
+        bottom: false,
         child: Column(
           children: [
             // Clean, properly padded mobile app bar (NEVER overlaps time/battery!)
