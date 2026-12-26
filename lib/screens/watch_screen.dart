@@ -6,6 +6,8 @@ import '../native_bridge.dart';
 import '../supabase_service.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/player_view.dart';
+import '../widgets/recommended_section.dart';
+import 'anime_details_screen.dart';
 
 class WatchScreen extends StatefulWidget {
   const WatchScreen({
@@ -16,6 +18,10 @@ class WatchScreen extends StatefulWidget {
     required this.supabase,
     required this.onHistoryUpdated,
     this.isFanDub = false,
+    this.allAnime = const [],
+    this.likeCounts = const {},
+    this.likedIds = const {},
+    this.onToggleLikeForAnime,
   });
 
   final AnimeItem anime;
@@ -24,6 +30,10 @@ class WatchScreen extends StatefulWidget {
   final SupabaseService supabase;
   final VoidCallback onHistoryUpdated;
   final bool isFanDub;
+  final List<AnimeItem> allAnime;
+  final Map<String, int> likeCounts;
+  final Set<String> likedIds;
+  final Future<bool> Function(AnimeItem anime)? onToggleLikeForAnime;
 
   @override
   State<WatchScreen> createState() => _WatchScreenState();
@@ -341,6 +351,44 @@ class _WatchScreenState extends State<WatchScreen> {
                       );
                     }),
                   ),
+
+                  if (widget.allAnime.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    RecommendedAnimeSection(
+                      items: buildRecommendedAnime(
+                        current: widget.anime,
+                        allAnime: widget.allAnime,
+                        likeCounts: widget.likeCounts,
+                        limit: 12,
+                      ),
+                      likeCounts: widget.likeCounts,
+                      likedIds: widget.likedIds,
+                      onOpenAnime: (target) {
+                        if (_isFullscreen) {
+                          NativeBridge.setFullscreenMode(false);
+                        }
+                        Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => AnimeDetailsScreen(
+                              anime: target,
+                              supabase: widget.supabase,
+                              isLiked: widget.likedIds.contains(target.animeId),
+                              likeCount: widget.likeCounts[target.animeId] ?? 0,
+                              onToggleLike: widget.onToggleLikeForAnime != null
+                                  ? () => widget.onToggleLikeForAnime!(target)
+                                  : () async =>
+                                      widget.likedIds.contains(target.animeId),
+                              onHistoryUpdated: widget.onHistoryUpdated,
+                              allAnime: widget.allAnime,
+                              likeCounts: widget.likeCounts,
+                              likedIds: widget.likedIds,
+                              onToggleLikeForAnime: widget.onToggleLikeForAnime,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

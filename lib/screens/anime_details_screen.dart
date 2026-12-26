@@ -4,6 +4,7 @@ import '../config.dart';
 import '../models.dart';
 import '../supabase_service.dart';
 import '../widgets/glass_widgets.dart';
+import '../widgets/recommended_section.dart';
 import 'watch_screen.dart';
 
 class AnimeDetailsScreen extends StatefulWidget {
@@ -16,6 +17,10 @@ class AnimeDetailsScreen extends StatefulWidget {
     required this.onToggleLike,
     required this.onHistoryUpdated,
     this.isFanDub = false,
+    this.allAnime = const [],
+    this.likeCounts = const {},
+    this.likedIds = const {},
+    this.onToggleLikeForAnime,
   });
 
   final AnimeItem anime;
@@ -25,6 +30,10 @@ class AnimeDetailsScreen extends StatefulWidget {
   final Future<bool> Function() onToggleLike;
   final VoidCallback onHistoryUpdated;
   final bool isFanDub;
+  final List<AnimeItem> allAnime;
+  final Map<String, int> likeCounts;
+  final Set<String> likedIds;
+  final Future<bool> Function(AnimeItem anime)? onToggleLikeForAnime;
 
   @override
   State<AnimeDetailsScreen> createState() => _AnimeDetailsScreenState();
@@ -148,6 +157,31 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
           supabase: widget.supabase,
           isFanDub: widget.isFanDub,
           onHistoryUpdated: widget.onHistoryUpdated,
+          allAnime: widget.allAnime,
+          likeCounts: widget.likeCounts,
+          likedIds: widget.likedIds,
+          onToggleLikeForAnime: widget.onToggleLikeForAnime,
+        ),
+      ),
+    );
+  }
+
+  void _openRecommended(AnimeItem target) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AnimeDetailsScreen(
+          anime: target,
+          supabase: widget.supabase,
+          isLiked: widget.likedIds.contains(target.animeId),
+          likeCount: widget.likeCounts[target.animeId] ?? 0,
+          onToggleLike: widget.onToggleLikeForAnime != null
+              ? () => widget.onToggleLikeForAnime!(target)
+              : () async => widget.likedIds.contains(target.animeId),
+          onHistoryUpdated: widget.onHistoryUpdated,
+          allAnime: widget.allAnime,
+          likeCounts: widget.likeCounts,
+          likedIds: widget.likedIds,
+          onToggleLikeForAnime: widget.onToggleLikeForAnime,
         ),
       ),
     );
@@ -718,6 +752,24 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                   ),
                 ),
             ],
+
+            if (widget.allAnime.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
+                  child: RecommendedAnimeSection(
+                    items: buildRecommendedAnime(
+                      current: widget.anime,
+                      allAnime: widget.allAnime,
+                      likeCounts: widget.likeCounts,
+                      limit: 12,
+                    ),
+                    likeCounts: widget.likeCounts,
+                    likedIds: widget.likedIds,
+                    onOpenAnime: _openRecommended,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

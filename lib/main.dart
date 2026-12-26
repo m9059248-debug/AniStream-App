@@ -236,6 +236,10 @@ class _AniStreamShellState extends State<AniStreamShell> {
           onToggleLike: () => _toggleLike(anime),
           onHistoryUpdated: _refreshHistory,
           isFanDub: isFanDub,
+          allAnime: _animeList,
+          likeCounts: _likeCounts,
+          likedIds: _likedIds,
+          onToggleLikeForAnime: _toggleLike,
         ),
       ),
     );
