@@ -1,6 +1,11 @@
-.gradle/
+.dart_tool/
+.packages
 build/
-app/build/
+android/.gradle/
+android/app/build/
+android/local.properties
+.gradle/
+.kotlin/
 local.properties
 *.apk
 *.keystore

@@ -18,15 +18,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
         with:
-          gradle-version: '9.5.0'
-      - name: Build Release APK
-        run: gradle assembleRelease
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release
       - name: Rename APK
         run: |
           APK_NAME="AniStream-${GITHUB_REF_NAME}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK_NAME"
           echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
@@ -38,9 +40,12 @@ jobs:
         with:
           name: AniStream ${{ github.ref_name }}
           body: |
-            AniStream Android Anime Streaming APK (${{ github.ref_name }}) matching https://anistreamhindi.in/ with custom AniStream logo.
-            - Exact same UI, Anime Series/Movies, Search, Genres, Watchlist, Fan Dub, Login & Profile
-            - Hardware-accelerated fullscreen landscape video player (immersive mode + keep screen on)
-            - Native DownloadManager, file chooser, deep links, and offline Retry screen
-            - Tiny lightweight native APK, 100% free setup
+            AniStream Native Flutter Anime Streaming APK (${{ github.ref_name }})!
+            - NO website WebView wrapper & ZERO website ads (direct Supabase API data)
+            - Proper mobile SafeArea (zero overlap with phone time, battery, charging, or notch)
+            - Compact Top Bar + Bottom Navigation: Home, Fan Dub, Search, Profile
+            - Hero carousel, Continue Watching, Trending, Genre chips, 3-column anime grid
+            - Anime Details with likes, seasons, episodes, and comments (with Admin reply + post)
+            - Hardened ad-blocking 16:9 video player (blocks popups & 35+ ad domains) with landscape fullscreen
+            - Dark/Light mode, Watch History, Auth (Login/Signup), and native DownloadManager
           files: ${{ env.APK_NAME }}

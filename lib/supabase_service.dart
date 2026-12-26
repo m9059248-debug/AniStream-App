@@ -1,0 +1,567 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:http/http.dart' as http;
+
+import 'config.dart';
+import 'models.dart';
+import 'native_bridge.dart';
+
+class AniStreamException implements Exception {
+  const AniStreamException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class LikeSnapshot {
+  const LikeSnapshot({required this.counts, required this.likedIds});
+  final Map<String, int> counts;
+  final Set<String> likedIds;
+}
+
+class SupabaseService {
+  SupabaseService({http.Client? client}) : _client = client ?? http.Client();
+
+  static const String _sessionKey = 'anistream_session_v2';
+  static const String _voterKey = 'anistream_voter_id';
+  static const String _localHistoryKey = 'anistream_local_history';
+  static const String _themeKey = 'anistream_theme_mode';
+
+  final http.Client _client;
+  AuthSession? _session;
+  String? _voterId;
+
+  AuthSession? get currentSession => _session;
+
+  String get _base => AppConfig.supabaseUrl.replaceAll(RegExp(r'/$'), '');
+
+  Map<String, String> _headers({String? token}) => {
+        'apikey': AppConfig.supabaseKey,
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+
+  String _err(http.Response r, String fallback) {
+    try {
+      final d = jsonDecode(r.body);
+      if (d is Map<String, dynamic>) {
+        final m = d['error_description'] ?? d['msg'] ?? d['message'] ?? d['error'];
+        if (m is String && m.trim().isNotEmpty) return m.trim();
+      }
+    } catch (_) {}
+    return '$fallback (HTTP ${r.statusCode})';
+  }
+
+  Future<bool> loadIsLightMode() async {
+    return (await NativeBridge.readPref(_themeKey)) == 'light';
+  }
+
+  Future<void> saveIsLightMode(bool light) async {
+    await NativeBridge.writePref(_themeKey, light ? 'light' : 'dark');
+  }
+
+  Future<String> getVoterId() async {
+    if (_session != null) return _session!.userId;
+    if (_voterId != null && _voterId!.isNotEmpty) return _voterId!;
+    final saved = await NativeBridge.readPref(_voterKey);
+    if (saved != null && saved.isNotEmpty) {
+      _voterId = saved;
+      return saved;
+    }
+    final rnd = Random.secure();
+    final id = 'app-${List.generate(16, (_) => rnd.nextInt(16).toRadixString(16)).join()}';
+    _voterId = id;
+    await NativeBridge.writePref(_voterKey, id);
+    return id;
+  }
+
+  // ---------- AUTH ----------
+
+  Future<AuthSession?> getSession() async {
+    if (_session == null) {
+      final raw = await NativeBridge.readPref(_sessionKey);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map<String, dynamic>) {
+            _session = AuthSession.fromJson(decoded);
+          }
+        } catch (_) {}
+      }
+    }
+    final existing = _session;
+    if (existing == null) return null;
+    if (existing.isExpiringSoon) {
+      try {
+        final res = await _client.post(
+          Uri.parse('$_base/auth/v1/token?grant_type=refresh_token'),
+          headers: {..._headers(), 'Content-Type': 'application/json'},
+          body: jsonEncode({'refresh_token': existing.refreshToken}),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final fresh = AuthSession.fromJson(
+            jsonDecode(res.body) as Map<String, dynamic>,
+          );
+          if (fresh != null) {
+            await _saveSession(fresh);
+            return fresh;
+          }
+        }
+        await _saveSession(null);
+        return null;
+      } catch (_) {
+        return existing;
+      }
+    }
+    return existing;
+  }
+
+  Future<void> _saveSession(AuthSession? session) async {
+    _session = session;
+    if (session == null) {
+      await NativeBridge.removePref(_sessionKey);
+    } else {
+      await NativeBridge.writePref(_sessionKey, jsonEncode(session.toJson()));
+    }
+  }
+
+  Future<AuthSession> signIn(String email, String password) async {
+    final res = await _client.post(
+      Uri.parse('$_base/auth/v1/token?grant_type=password'),
+      headers: {..._headers(), 'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email.trim(), 'password': password}),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Login nahi hua'));
+    }
+    final session = AuthSession.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
+    if (session == null) throw const AniStreamException('Session nahi mila.');
+    await _saveSession(session);
+    return session;
+  }
+
+  Future<bool> signUp(String email, String password, String name) async {
+    final res = await _client.post(
+      Uri.parse('$_base/auth/v1/signup'),
+      headers: {..._headers(), 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'email': email.trim(),
+        'password': password,
+        'data': {'full_name': name.trim()},
+      }),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Account nahi bana'));
+    }
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    final session = AuthSession.fromJson(decoded);
+    if (session != null) {
+      await _saveSession(session);
+      return true;
+    }
+    return false; // needs email verify
+  }
+
+  Future<void> signOut() async {
+    final s = _session;
+    if (s != null) {
+      try {
+        await _client.post(
+          Uri.parse('$_base/auth/v1/logout'),
+          headers: _headers(token: s.accessToken),
+        );
+      } catch (_) {}
+    }
+    await _saveSession(null);
+  }
+
+  // ---------- CATALOG ----------
+
+  Future<List<AnimeItem>> fetchAnimeList() async {
+    final uri = Uri.parse('$_base/rest/v1/anime').replace(
+      queryParameters: {
+        'select':
+            'anime_id,title,thumbnail_url,banner_url,description,genre,season,language,status,created_at',
+        'order': 'created_at.desc',
+        'limit': '500',
+      },
+    );
+    final res = await _client.get(uri, headers: _headers());
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Anime list load nahi hui'));
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(AnimeItem.fromJson)
+        .where((a) => a.animeId.isNotEmpty)
+        .toList();
+  }
+
+  Future<List<FanDubAnime>> fetchFanDubList() async {
+    final uri = Uri.parse('$_base/rest/v1/fan_dub_anime').replace(
+      queryParameters: {
+        'select': 'id,title,slug,thumbnail_url,banner_url,description,is_published,created_at',
+        'is_published': 'eq.true',
+        'order': 'created_at.desc',
+      },
+    );
+    final res = await _client.get(uri, headers: _headers());
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Fan Dub list load nahi hui'));
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FanDubAnime.fromJson)
+        .toList();
+  }
+
+  Future<List<EpisodeGroup>> fetchEpisodesForAnime(AnimeItem anime) async {
+    // Query all 3 episode tables in parallel and merge cleanly by (season, episodeNumber)
+    final results = await Future.wait([
+      _safeGet('episodes', {
+        'select': 'episode_number,episode_title,video_url',
+        'anime_id': 'eq.${anime.animeId}',
+        'order': 'episode_number.asc',
+        'limit': '500',
+      }),
+      _safeGet('language_episodes', {
+        'select': 'language,season_number,episode_number,episode_title,stream_url',
+        'anime_id': 'eq.${anime.animeId}',
+        'order': 'season_number.asc,episode_number.asc',
+        'limit': '500',
+      }),
+      _safeGet('episode_links', {
+        'select': 'episode_number,quality,language,stream_url,download_url',
+        'anime_name': 'eq.${anime.title}',
+        'order': 'episode_number.asc',
+        'limit': '500',
+      }),
+    ]);
+
+    final episodesRows = results[0];
+    final langRows = results[1];
+    final linkRows = results[2];
+
+    final map = <String, _EpBuilder>{};
+
+    for (final row in langRows) {
+      final epNum = _toInt(row['episode_number']);
+      final season = _toInt(row['season_number'], fallback: 1);
+      final url = (row['stream_url'] ?? '').toString().trim();
+      if (epNum <= 0 || url.isEmpty) continue;
+      final key = 'S$season-E$epNum';
+      final lang = (row['language'] ?? 'Multi').toString().trim();
+      final title = (row['episode_title'] ?? '').toString().trim();
+      final b = map.putIfAbsent(
+        key,
+        () => _EpBuilder(epNum, season, title.isNotEmpty ? title : 'Episode $epNum'),
+      );
+      b.addSource(EpisodeSource(
+        label: lang.isNotEmpty ? lang : 'Server',
+        streamUrl: url,
+        language: lang,
+        seasonNumber: season,
+      ));
+    }
+
+    for (final row in linkRows) {
+      final epNum = _toInt(row['episode_number']);
+      final url = (row['stream_url'] ?? '').toString().trim();
+      if (epNum <= 0 || url.isEmpty) continue;
+      final key = 'S1-E$epNum';
+      final lang = (row['language'] ?? '').toString().trim();
+      final quality = (row['quality'] ?? '').toString().trim();
+      final dl = (row['download_url'] ?? '').toString().trim();
+      final b = map.putIfAbsent(
+        key,
+        () => _EpBuilder(epNum, 1, 'Episode $epNum'),
+      );
+      final labelParts = [
+        if (lang.isNotEmpty) lang,
+        if (quality.isNotEmpty) quality,
+      ];
+      b.addSource(EpisodeSource(
+        label: labelParts.isNotEmpty ? labelParts.join(' · ') : 'HD Stream',
+        streamUrl: url,
+        downloadUrl: dl,
+        language: lang,
+        quality: quality,
+        seasonNumber: 1,
+      ));
+    }
+
+    for (final row in episodesRows) {
+      final epNum = _toInt(row['episode_number']);
+      final url = (row['video_url'] ?? '').toString().trim();
+      if (epNum <= 0 || url.isEmpty) continue;
+      final key = 'S1-E$epNum';
+      final title = (row['episode_title'] ?? '').toString().trim();
+      final b = map.putIfAbsent(
+        key,
+        () => _EpBuilder(epNum, 1, title.isNotEmpty ? title : 'Episode $epNum'),
+      );
+      b.addSource(EpisodeSource(
+        label: _isDirectVideoUrl(url) ? 'Direct HD' : 'Server ${b.sources.length + 1}',
+        streamUrl: url,
+        downloadUrl: _isDirectVideoUrl(url) ? url : '',
+        seasonNumber: 1,
+      ));
+    }
+
+    final list = map.values.map((b) => b.build()).toList()
+      ..sort((a, b) {
+        final sc = a.seasonNumber.compareTo(b.seasonNumber);
+        return sc != 0 ? sc : a.episodeNumber.compareTo(b.episodeNumber);
+      });
+    return list;
+  }
+
+  Future<List<EpisodeGroup>> fetchFanDubEpisodes(String fanDubAnimeId) async {
+    final rows = await _safeGet('fan_dub_episodes', {
+      'select': 'episode_number,episode_title,stream_url,download_url',
+      'anime_id': 'eq.$fanDubAnimeId',
+      'order': 'episode_number.asc',
+      'limit': '500',
+    });
+    final list = <EpisodeGroup>[];
+    for (final row in rows) {
+      final epNum = _toInt(row['episode_number']);
+      final url = (row['stream_url'] ?? '').toString().trim();
+      if (epNum <= 0 || url.isEmpty) continue;
+      final title = (row['episode_title'] ?? 'Episode $epNum').toString().trim();
+      final dl = (row['download_url'] ?? '').toString().trim();
+      list.add(EpisodeGroup(
+        episodeNumber: epNum,
+        title: title.isNotEmpty ? title : 'Episode $epNum',
+        sources: [
+          EpisodeSource(
+            label: 'Hindi Fan Dub',
+            streamUrl: url,
+            downloadUrl: dl,
+            language: 'Hindi',
+          ),
+        ],
+      ));
+    }
+    return list;
+  }
+
+  Future<List<Map<String, dynamic>>> _safeGet(
+    String table,
+    Map<String, String> params,
+  ) async {
+    try {
+      final uri = Uri.parse('$_base/rest/v1/$table').replace(
+        queryParameters: params,
+      );
+      final res = await _client.get(uri, headers: _headers());
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final decoded = jsonDecode(res.body);
+      if (decoded is List) {
+        return decoded.whereType<Map<String, dynamic>>().toList();
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  int _toInt(dynamic v, {int fallback = 0}) {
+    if (v is num) return v.toInt();
+    return int.tryParse((v ?? '').toString()) ?? fallback;
+  }
+
+  bool _isDirectVideoUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('.mp4') ||
+        lower.contains('.m3u8') ||
+        lower.contains('workers.dev') ||
+        lower.contains('onjrnm.vip');
+  }
+
+  // ---------- LIKES ----------
+
+  Future<LikeSnapshot> fetchLikes() async {
+    final voter = await getVoterId();
+    final counts = <String, int>{};
+    final liked = <String>{};
+    int offset = 0;
+    const pageSize = 1000;
+    while (offset < 5000) {
+      final res = await _client.get(
+        Uri.parse('$_base/rest/v1/anime_likes').replace(
+          queryParameters: {'select': 'anime_id,voter_id'},
+        ),
+        headers: {
+          ..._headers(),
+          'Range': '$offset-${offset + pageSize - 1}',
+        },
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) break;
+      final data = jsonDecode(res.body);
+      if (data is! List || data.isEmpty) break;
+      for (final row in data.whereType<Map<String, dynamic>>()) {
+        final id = (row['anime_id'] ?? '').toString();
+        counts[id] = (counts[id] ?? 0) + 1;
+        if (row['voter_id'] == voter) liked.add(id);
+      }
+      if (data.length < pageSize) break;
+      offset += pageSize;
+    }
+    return LikeSnapshot(counts: counts, likedIds: liked);
+  }
+
+  Future<bool> toggleLike(String animeId, bool currentlyLiked) async {
+    final voter = await getVoterId();
+    final token = _session?.accessToken;
+    if (currentlyLiked) {
+      final res = await _client.delete(
+        Uri.parse('$_base/rest/v1/anime_likes').replace(
+          queryParameters: {
+            'anime_id': 'eq.$animeId',
+            'voter_id': 'eq.$voter',
+          },
+        ),
+        headers: _headers(token: token),
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw AniStreamException(_err(res, 'Unlike nahi hua'));
+      }
+      return false;
+    } else {
+      final res = await _client.post(
+        Uri.parse('$_base/rest/v1/anime_likes'),
+        headers: {..._headers(token: token), 'Content-Type': 'application/json'},
+        body: jsonEncode({'anime_id': animeId, 'voter_id': voter}),
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw AniStreamException(_err(res, 'Like save nahi hua'));
+      }
+      return true;
+    }
+  }
+
+  // ---------- COMMENTS ----------
+
+  Future<List<CommentItem>> fetchComments(String animeId) async {
+    final rows = await _safeGet('anime_comments', {
+      'select': '*',
+      'anime_id': 'eq.$animeId',
+      'order': 'created_at.desc',
+      'limit': '100',
+    });
+    return rows.map((r) => CommentItem.fromJson(r, _base)).toList();
+  }
+
+  Future<void> postComment({
+    required String animeId,
+    required String text,
+  }) async {
+    final s = await getSession();
+    if (s == null) {
+      throw const AniStreamException('Comment karne ke liye pehle Profile tab se login karein.');
+    }
+    final res = await _client.post(
+      Uri.parse('$_base/rest/v1/anime_comments'),
+      headers: {
+        ..._headers(token: s.accessToken),
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'anime_id': animeId,
+        'user_id': s.userId,
+        'user_name': s.displayName,
+        'user_avatar_path': null,
+        'user_avatar_url': null,
+        'comment_text': text.trim(),
+      }),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Comment post nahi hua'));
+    }
+  }
+
+  // ---------- WATCH HISTORY (Local + Supabase Sync) ----------
+
+  Future<List<WatchHistoryItem>> loadWatchHistory() async {
+    final local = <WatchHistoryItem>[];
+    final raw = await NativeBridge.readPref(_localHistoryKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final d = jsonDecode(raw);
+        if (d is List) {
+          local.addAll(
+            d.whereType<Map<String, dynamic>>().map(WatchHistoryItem.fromJson),
+          );
+        }
+      } catch (_) {}
+    }
+    return local;
+  }
+
+  Future<void> saveWatchHistory(WatchHistoryItem item) async {
+    final current = await loadWatchHistory();
+    current.removeWhere((e) => e.animeId == item.animeId);
+    current.insert(0, item);
+    if (current.length > 30) current.removeRange(30, current.length);
+    await NativeBridge.writePref(
+      _localHistoryKey,
+      jsonEncode(current.map((e) => e.toJson()).toList()),
+    );
+
+    final s = await getSession();
+    if (s != null && !item.isFanDub) {
+      try {
+        await _client.post(
+          Uri.parse('$_base/rest/v1/watch_history').replace(
+            queryParameters: {'on_conflict': 'user_id,anime_id'},
+          ),
+          headers: {
+            ..._headers(token: s.accessToken),
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates',
+          },
+          body: jsonEncode({
+            'user_id': s.userId,
+            'anime_id': item.animeId,
+            'anime_title': item.title,
+            'anime_thumbnail': item.thumbnailUrl,
+            'episode_number': item.episodeNumber,
+            'watched_at': item.watchedAt,
+            'watch_url':
+                '${AppConfig.siteBaseUrl}/watch.html?id=${item.animeId}&ep=${item.episodeNumber}',
+          }),
+        );
+      } catch (_) {}
+    }
+  }
+}
+
+class _EpBuilder {
+  _EpBuilder(this.number, this.season, this.title);
+  final int number;
+  final int season;
+  final String title;
+  final List<EpisodeSource> sources = [];
+  final Set<String> _seenUrls = {};
+
+  void addSource(EpisodeSource s) {
+    if (_seenUrls.add(s.streamUrl)) {
+      sources.add(s);
+    }
+  }
+
+  EpisodeGroup build() => EpisodeGroup(
+        episodeNumber: number,
+        seasonNumber: season,
+        title: title,
+        sources: sources,
+      );
+}

@@ -1,27 +1,22 @@
-# AniStream (Android App)
+# AniStream (Native Android App)
 
-[AniStream Hindi](https://anistreamhindi.in/) वेबसाइट के **100% समान UI और सभी फीचर्स** वाला नेटिव Android **Anime Streaming** ऐप।
+**Real Native Flutter Android Anime Streaming App** — वेबसाइट खोलने वाला WebView रैपर **नहीं**, बल्कि सीधे **`AniStream-hindi` के live Supabase डेटा** से चलने वाला **ad-free** मोबाइल ऐप!
 
-## Features
-- **Same Website UI & Theme**: `#040508` डार्क थीम, `#ff003c` क्रिमसन एक्सेंट, हीरो स्लाइडर, सर्च, जॉनर फ़िल्टर्स, डार्क/लाइट मोड (`theme.js`), Watchlist, Comments, Fan Dub, Login, और Profile।
-- **Custom AniStream Logo & Splash**: आपका अपलोड किया हुआ **AniStream** लोगो launcher icon (`mdpi`–`xxxhdpi`), splash screen और offline स्क्रीन पर।
-- **Pro Fullscreen Landscape Video Player**: `watch.html` / `fan-dub-watch.html` के वीडियो प्लेयर्स (`iframe`, `abyssplayer`, YouTube आदि) को फुलस्क्रीन करते ही ऑटो-लैंडस्केप रोटेशन, immersive mode और `KEEP_SCREEN_ON`।
-- **Native Downloads & File Picker**: एपिसोड डाउनलोड के लिए Android `DownloadManager` और अवतार/फ़ाइल अपलोड के लिए नेटिव फ़ाइल पिकर।
-- **Persistent Login & Deep Links**: कुकीज़/localStorage सेव रहता है और `https://anistreamhindi.in/...` लिंक सीधे ऐप में खुलते हैं।
-- **Free Offline Screen**: इंटरनेट बंद होने पर कस्टम Retry स्क्रीन (कोई डिफ़ॉल्ट ब्राउज़र एरर नहीं)।
-- **100% Free Hosting & Releases**:
-  - वेबसाइट पहले से **GitHub Pages** पर फ़्री लाइव है: https://anistreamhindi.in/
-  - **Firebase Hosting (Free Spark Plan)** कॉन्फ़िग (`firebase.json`, `.firebaserc` → `anistream-ffab6`, `public/`) तैयार है।
-  - हर `v*` टैग पुश पर GitHub Actions मुफ़्त में APK बिल्ड करके Release पर पब्लिश करता है।
+## Features (`v2.0.0`)
+- **Zero Website Ads**: कोई `abscloud.org` / `asiafilm.org` / पॉपअप ऐड नहीं। सीधे Supabase API (`anime`, `episodes`, `episode_links`, `language_episodes`, `fan_dub_anime`, `fan_dub_episodes`, `anime_likes`, `anime_comments`, `watch_history`) से डेटा।
+- **Proper Mobile Screen & `SafeArea`**: ऊपर फ़ोन के टाइम, बैटरी, चार्जिंग आइकन या नॉच के साथ **कोई ओवरलैप नहीं**; नीचे gesture/navigation bar के लिए भी साफ़ स्पेसिंग।
+- **Modern Native UI (`Plus Jakarta Sans`, `#040508` + `#FF003C`)**:
+  - **Home**: Auto-swiping Hero Carousel, Continue Watching, Trending Now, Genre filter chips, 3-column Poster Grid, Pull-to-refresh।
+  - **Fan Dub**: Hindi Fan Dub एनिमे सेक्शन व एपिसोड्स।
+  - **Search**: लाइव इंस्टेंट सर्च (title, genre, language)।
+  - **Anime Details**: Backdrop + Poster, Like बटन (Supabase synced), Season tabs, Episode list, और Comments (Admin reply सहित + नया comment पोस्ट करें)।
+  - **Ad-Blocked Video Player**: नेटिव Android `PlatformView` (`AniPlayerView.kt`) — 35+ ad डोमेन और सारे पॉपअप रीडायरेक्ट ब्लॉक, फुलस्क्रीन लैंडस्केप रोटेशन + `KEEP_SCREEN_ON`, Prev/Next episode, Server/Language स्विचर, और DownloadManager।
+  - **Profile**: Supabase Email/Password Login & Signup, Liked Anime, Watch History, Dark/Light mode स्विच।
 
 ## Build APK Locally
 ```bash
-gradle assembleRelease
+flutter pub get
+flutter test
+flutter build apk --release
 ```
-Output: `app/build/outputs/apk/release/app-release.apk`
-
-## Deploy to Firebase Hosting (Free Spark Plan)
-```bash
-npx -y firebase-tools@latest login
-npx -y firebase-tools@latest deploy --only hosting --project anistream-ffab6
-```
+Output: `build/app/outputs/flutter-apk/app-release.apk`
