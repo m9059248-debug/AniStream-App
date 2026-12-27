@@ -1,10 +1,12 @@
 package com.anistream.app
 
+import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -15,6 +17,12 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -38,12 +46,40 @@ class MainActivity : FlutterActivity() {
 
     private val channelName = "com.anistream.app/native"
     private val pickImageRequestCode = 4201
+    private val notifPermissionRequestCode = 4202
     private val maxImageBytes = 5 * 1024 * 1024 // 5 MB limit matching profile.js
     private var pendingImageResult: MethodChannel.Result? = null
+    private var pendingNotifPermResult: MethodChannel.Result? = null
+    private var pendingNotificationPayload: Map<String, Any>? = null
     private var nativeChannel: MethodChannel? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val downloadExecutor = Executors.newFixedThreadPool(2)
     private val activeDownloads = ConcurrentHashMap<String, AtomicBoolean>()
+
+    private fun extractNotificationPayload(intent: Intent?): Map<String, Any>? {
+        val type = intent?.getStringExtra(AniNotificationHelper.EXTRA_NOTIF_TYPE) ?: return null
+        if (type.isBlank()) return null
+        val animeId = intent.getStringExtra(AniNotificationHelper.EXTRA_NOTIF_ANIME_ID) ?: ""
+        val isFanDub = intent.getBooleanExtra(AniNotificationHelper.EXTRA_NOTIF_IS_FANDUB, false)
+        intent.removeExtra(AniNotificationHelper.EXTRA_NOTIF_TYPE)
+        intent.removeExtra(AniNotificationHelper.EXTRA_NOTIF_ANIME_ID)
+        intent.removeExtra(AniNotificationHelper.EXTRA_NOTIF_IS_FANDUB)
+        return mapOf(
+            "type" to type,
+            "animeId" to animeId,
+            "isFanDub" to isFanDub
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val payload = extractNotificationPayload(intent) ?: return
+        pendingNotificationPayload = payload
+        mainHandler.post {
+            nativeChannel?.invokeMethod("notificationTapped", payload)
+        }
+    }
 
     private fun ensurePrivateDownloadsDir(): File {
         val dir = File(filesDir, PRIVATE_DOWNLOADS_DIR)
@@ -70,6 +106,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AniNotificationHelper.ensureChannels(this)
+        extractNotificationPayload(intent)?.let { pendingNotificationPayload = it }
 
         // Register hardened ad-free video player PlatformView
         flutterEngine.platformViewsController.registry.registerViewFactory(
@@ -190,10 +228,74 @@ class MainActivity : FlutterActivity() {
                     try {
                         @Suppress("DEPRECATION")
                         val info = packageManager.getPackageInfo(packageName, 0)
-                        result.success(info.versionName ?: "3.6.0")
+                        result.success(info.versionName ?: "3.7.0")
                     } catch (_: Exception) {
                         result.success(null)
                     }
+                }
+                "hasNotificationPermission" -> {
+                    result.success(AniNotificationHelper.hasNotificationPermission(this))
+                }
+                "requestNotificationPermission" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            result.success(true)
+                        } else if (pendingNotifPermResult != null) {
+                            result.success(false)
+                        } else {
+                            pendingNotifPermResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                notifPermissionRequestCode
+                            )
+                        }
+                    } else {
+                        result.success(AniNotificationHelper.hasNotificationPermission(this))
+                    }
+                }
+                "showLocalNotification" -> {
+                    val id = call.argument<Int>("id") ?: (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
+                    val type = call.argument<String>("type") ?: "new_anime"
+                    val title = call.argument<String>("title") ?: "AniStream"
+                    val body = call.argument<String>("body") ?: ""
+                    val animeId = call.argument<String>("animeId") ?: ""
+                    val isFanDub = call.argument<Boolean>("isFanDub") ?: false
+                    val shown = AniNotificationHelper.showNotification(
+                        context = this,
+                        id = id,
+                        type = type,
+                        title = title,
+                        body = body,
+                        animeId = animeId,
+                        isFanDub = isFanDub
+                    )
+                    result.success(shown)
+                }
+                "scheduleNotificationChecks" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    AniNotificationHelper.schedulePeriodicChecks(this, enabled)
+                    result.success(null)
+                }
+                "runBackgroundCheckNow" -> {
+                    val req = OneTimeWorkRequestBuilder<NotificationCheckWorker>()
+                        .setConstraints(
+                            Constraints.Builder()
+                                .setRequiredNetworkType(NetworkType.CONNECTED)
+                                .build()
+                        )
+                        .build()
+                    WorkManager.getInstance(applicationContext).enqueue(req)
+                    result.success(true)
+                }
+                "consumePendingNotification" -> {
+                    val payload = pendingNotificationPayload
+                    pendingNotificationPayload = null
+                    result.success(payload)
                 }
                 "setFullscreenMode" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
@@ -522,6 +624,20 @@ class MainActivity : FlutterActivity() {
             } else {
                 View.SYSTEM_UI_FLAG_VISIBLE
             }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notifPermissionRequestCode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingNotifPermResult?.success(granted)
+            pendingNotifPermResult = null
         }
     }
 

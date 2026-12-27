@@ -5,6 +5,7 @@ import '../config.dart';
 import '../download_service.dart';
 import '../models.dart';
 import '../native_bridge.dart';
+import '../notification_service.dart';
 import '../supabase_service.dart';
 import '../update_service.dart';
 import '../widgets/glass_widgets.dart';
@@ -1284,6 +1285,213 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Text(
                       'No offline episodes yet. Episodes you download stay hidden inside AniStream.',
                       style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+
+        const SizedBox(height: 10),
+
+        // Notifications settings card
+        ListenableBuilder(
+          listenable: NotificationService.instance,
+          builder: (context, _) {
+            final notif = NotificationService.instance;
+            final cfg = notif.settings;
+            return Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: PorcelainPalette.of(context)
+                              .accent
+                              .withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.notifications_active_rounded,
+                          color: PorcelainPalette.of(context).accent,
+                          size: 19,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Notifications',
+                              style: TextStyle(
+                                color: textColor,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              cfg.enabled
+                                  ? 'Background checks every 15 min · Free'
+                                  : 'Alerts are paused',
+                              style: TextStyle(color: muted, fontSize: 11.4),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: cfg.enabled,
+                        activeThumbColor: PorcelainPalette.of(context).accent,
+                        onChanged: (val) async {
+                          if (val) {
+                            await notif.requestPermissionIfNeeded();
+                          }
+                          await notif.updateSettings(cfg.copyWith(enabled: val));
+                        },
+                      ),
+                    ],
+                  ),
+                  if (cfg.enabled) ...[
+                    const SizedBox(height: 8),
+                    Divider(color: line, height: 1),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        FilterChip(
+                          label: const Text('New Anime'),
+                          selected: cfg.newAnime,
+                          onSelected: (v) =>
+                              notif.updateSettings(cfg.copyWith(newAnime: v)),
+                          selectedColor: const Color(AppConfig.accent)
+                              .withValues(alpha: 0.18),
+                          checkmarkColor: const Color(AppConfig.accent),
+                          labelStyle: TextStyle(
+                            color: cfg.newAnime ? textColor : muted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(
+                            color: cfg.newAnime
+                                ? const Color(AppConfig.accent).withValues(alpha: 0.5)
+                                : line,
+                          ),
+                        ),
+                        FilterChip(
+                          label: const Text('Episodes'),
+                          selected: cfg.newEpisodes,
+                          onSelected: (v) =>
+                              notif.updateSettings(cfg.copyWith(newEpisodes: v)),
+                          selectedColor: const Color(AppConfig.accent)
+                              .withValues(alpha: 0.18),
+                          checkmarkColor: const Color(AppConfig.accent),
+                          labelStyle: TextStyle(
+                            color: cfg.newEpisodes ? textColor : muted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(
+                            color: cfg.newEpisodes
+                                ? const Color(AppConfig.accent).withValues(alpha: 0.5)
+                                : line,
+                          ),
+                        ),
+                        FilterChip(
+                          label: const Text('Comment Replies'),
+                          selected: cfg.commentReplies,
+                          onSelected: (v) => notif
+                              .updateSettings(cfg.copyWith(commentReplies: v)),
+                          selectedColor: const Color(AppConfig.accent)
+                              .withValues(alpha: 0.18),
+                          checkmarkColor: const Color(AppConfig.accent),
+                          labelStyle: TextStyle(
+                            color: cfg.commentReplies ? textColor : muted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(
+                            color: cfg.commentReplies
+                                ? const Color(AppConfig.accent).withValues(alpha: 0.5)
+                                : line,
+                          ),
+                        ),
+                        FilterChip(
+                          label: const Text('App Updates'),
+                          selected: cfg.appUpdates,
+                          onSelected: (v) =>
+                              notif.updateSettings(cfg.copyWith(appUpdates: v)),
+                          selectedColor: const Color(AppConfig.accent)
+                              .withValues(alpha: 0.18),
+                          checkmarkColor: const Color(AppConfig.accent),
+                          labelStyle: TextStyle(
+                            color: cfg.appUpdates ? textColor : muted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(
+                            color: cfg.appUpdates
+                                ? const Color(AppConfig.accent).withValues(alpha: 0.5)
+                                : line,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GlassButton(
+                            label: 'Send Test Alert',
+                            icon: Icons.notifications_rounded,
+                            expand: true,
+                            fontSize: 12,
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            onPressed: () async {
+                              final ok = await notif.sendTestNotification();
+                              _showSnack(
+                                ok
+                                    ? 'Test notification sent!'
+                                    : 'Added to Notification Center. Allow notification permission in Android Settings for banner alerts.',
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: GlassButton(
+                            label: notif.checking ? 'Checking...' : 'Check Now',
+                            icon: Icons.refresh_rounded,
+                            expand: true,
+                            fontSize: 12,
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            onPressed: notif.checking
+                                ? null
+                                : () async {
+                                    final count = await notif.checkForUpdates(
+                                      session: widget.session,
+                                      currentVersion: widget.currentVersion,
+                                      showSystemAlerts: true,
+                                    );
+                                    _showSnack(
+                                      count > 0
+                                          ? '$count new notification${count == 1 ? '' : 's'} found!'
+                                          : 'All caught up! No new alerts right now.',
+                                    );
+                                  },
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ],

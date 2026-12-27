@@ -1,6 +1,8 @@
 import 'package:anistream_app/download_service.dart';
 import 'package:anistream_app/main.dart';
 import 'package:anistream_app/models.dart';
+import 'package:anistream_app/notification_service.dart';
+import 'package:anistream_app/screens/notifications_screen.dart';
 import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
@@ -556,5 +558,44 @@ void main() {
     );
     expect(find.text('Downloads (0)'), findsOneWidget);
     expect(find.textContaining('Private (app-only)'), findsOneWidget);
+  });
+
+  test('NotificationSettings and AppNotificationItem serialize cleanly', () {
+    const settings = NotificationSettings(
+      enabled: true,
+      newAnime: true,
+      newEpisodes: true,
+      commentReplies: true,
+      appUpdates: false,
+    );
+    final restoredSettings = NotificationSettings.fromJson(settings.toJson());
+    expect(restoredSettings.enabled, isTrue);
+    expect(restoredSettings.newAnime, isTrue);
+    expect(restoredSettings.commentReplies, isTrue);
+    expect(restoredSettings.appUpdates, isFalse);
+
+    final item = AppNotificationItem.fromJson(const AppNotificationItem(
+      id: 'ep_naruto_ep1',
+      type: 'new_episode',
+      title: 'New Episode Available',
+      body: 'Naruto — Episode 1 is now live!',
+      animeId: 'naruto',
+      createdAt: '2026-12-27T14:00:00Z',
+    ).toJson());
+    expect(item.type, 'new_episode');
+    expect(item.animeId, 'naruto');
+    expect(item.read, isFalse);
+  });
+
+  testWidgets('Top bar renders Notifications bell icon and opens NotificationsScreen', (tester) async {
+    await tester.pumpWidget(const AniStreamApp(showSplash: false));
+    await tester.pump();
+
+    expect(find.byTooltip('Notifications'), findsOneWidget);
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NotificationsScreen), findsOneWidget);
+    expect(find.text('Notifications'), findsOneWidget);
   });
 }

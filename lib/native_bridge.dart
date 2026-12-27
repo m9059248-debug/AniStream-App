@@ -49,32 +49,61 @@ class NativeBridge {
   static bool _handlerInstalled = false;
   static final List<void Function(NativeDownloadEvent event)> _downloadListeners =
       [];
+  static final List<void Function(Map<String, dynamic> payload)> _notifTapListeners =
+      [];
+
+  static void _ensureHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'downloadProgress' && call.arguments is Map) {
+        final map = call.arguments as Map<dynamic, dynamic>;
+        final event = NativeDownloadEvent(
+          id: (map['id'] ?? '').toString(),
+          status: (map['status'] ?? '').toString(),
+          receivedBytes: (map['received'] as num?)?.toInt() ?? 0,
+          totalBytes: (map['total'] as num?)?.toInt() ?? -1,
+          filePath: (map['filePath'] ?? '').toString(),
+          error: map['error'] as String?,
+        );
+        for (final l in List.of(_downloadListeners)) {
+          l(event);
+        }
+      } else if (call.method == 'notificationTapped' && call.arguments is Map) {
+        final map = Map<String, dynamic>.from(
+          (call.arguments as Map<dynamic, dynamic>).map(
+            (k, v) => MapEntry(k.toString(), v),
+          ),
+        );
+        for (final l in List.of(_notifTapListeners)) {
+          l(map);
+        }
+      }
+    });
+  }
 
   static void addDownloadListener(
     void Function(NativeDownloadEvent event) listener,
   ) {
-    if (!_handlerInstalled) {
-      _handlerInstalled = true;
-      _channel.setMethodCallHandler((call) async {
-        if (call.method == 'downloadProgress' && call.arguments is Map) {
-          final map = call.arguments as Map<dynamic, dynamic>;
-          final event = NativeDownloadEvent(
-            id: (map['id'] ?? '').toString(),
-            status: (map['status'] ?? '').toString(),
-            receivedBytes: (map['received'] as num?)?.toInt() ?? 0,
-            totalBytes: (map['total'] as num?)?.toInt() ?? -1,
-            filePath: (map['filePath'] ?? '').toString(),
-            error: map['error'] as String?,
-          );
-          for (final l in List.of(_downloadListeners)) {
-            l(event);
-          }
-        }
-      });
-    }
+    _ensureHandler();
     if (!_downloadListeners.contains(listener)) {
       _downloadListeners.add(listener);
     }
+  }
+
+  static void addNotificationTapListener(
+    void Function(Map<String, dynamic> payload) listener,
+  ) {
+    _ensureHandler();
+    if (!_notifTapListeners.contains(listener)) {
+      _notifTapListeners.add(listener);
+    }
+  }
+
+  static void removeNotificationTapListener(
+    void Function(Map<String, dynamic> payload) listener,
+  ) {
+    _notifTapListeners.remove(listener);
   }
 
   static Future<PickedImage?> pickImage() async {
@@ -190,6 +219,66 @@ class NativeBridge {
   static Future<String?> getAppVersion() async {
     try {
       return await _channel.invokeMethod<String>('getAppVersion');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> hasNotificationPermission() async {
+    try {
+      final res = await _channel.invokeMethod<bool>('hasNotificationPermission');
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestNotificationPermission() async {
+    try {
+      final res = await _channel.invokeMethod<bool>('requestNotificationPermission');
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> showLocalNotification({
+    required int id,
+    required String type,
+    required String title,
+    required String body,
+    String animeId = '',
+    bool isFanDub = false,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<bool>('showLocalNotification', {
+        'id': id,
+        'type': type,
+        'title': title,
+        'body': body,
+        'animeId': animeId,
+        'isFanDub': isFanDub,
+      });
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> scheduleNotificationChecks(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('scheduleNotificationChecks', {
+        'enabled': enabled,
+      });
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>?> consumePendingNotification() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>(
+        'consumePendingNotification',
+      );
+      return res;
     } catch (_) {
       return null;
     }

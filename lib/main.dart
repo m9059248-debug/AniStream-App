@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'models.dart';
+import 'native_bridge.dart';
+import 'notification_service.dart';
 import 'screens/anime_details_screen.dart';
 import 'screens/catalog_screen.dart';
 import 'screens/fan_dub_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/search_screen.dart';
 import 'supabase_service.dart';
@@ -134,7 +137,8 @@ class AniStreamShell extends StatefulWidget {
   State<AniStreamShell> createState() => _AniStreamShellState();
 }
 
-class _AniStreamShellState extends State<AniStreamShell> {
+class _AniStreamShellState extends State<AniStreamShell>
+    with WidgetsBindingObserver {
   // Exact 5 website floating dock tabs:
   // 0 = Home, 1 = Ongoing, 2 = Series, 3 = Movies, 4 = Fan Dub
   int _dockIndex = 0;
@@ -156,6 +160,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
   String _currentVersion = AppConfig.appVersion;
   AppUpdateInfo? _availableUpdate;
   bool _updateDialogShown = false;
+  Map<String, dynamic>? _pendingNotifTap;
 
   static const List<DockNavItem> _dockItems = [
     DockNavItem(icon: Icons.home_rounded, label: 'Home'),
@@ -168,23 +173,95 @@ class _AniStreamShellState extends State<AniStreamShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _splashVisible = widget.showSplash;
+    NotificationService.instance.init();
+    NativeBridge.addNotificationTapListener(_onNotificationTapped);
     _loadAll();
     if (!widget.showSplash) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _checkForUpdate(manual: false);
+        _initNotificationsAfterLoad();
       });
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationService.instance.reloadInboxFromDisk();
+    }
+  }
+
+  Future<void> _initNotificationsAfterLoad() async {
+    final pending = await NativeBridge.consumePendingNotification();
+    if (pending != null) {
+      _onNotificationTapped(pending);
+    }
+    if (widget.showSplash && NotificationService.instance.settings.enabled) {
+      await NotificationService.instance.requestPermissionIfNeeded();
+    }
+    await NotificationService.instance.checkForUpdates(
+      session: _session,
+      currentVersion: _currentVersion,
+      showSystemAlerts: widget.showSplash,
+    );
+  }
+
+  void _onNotificationTapped(Map<String, dynamic> payload) {
+    if (!mounted) return;
+    if (_animeList.isEmpty && _fanDubList.isEmpty && _loading) {
+      _pendingNotifTap = payload;
+      return;
+    }
+    final type = (payload['type'] ?? '').toString();
+    final animeId = (payload['animeId'] ?? '').toString();
+    final isFanDub = payload['isFanDub'] == true;
+    if (type == 'app_update') {
+      _checkForUpdate(manual: true);
+      return;
+    }
+    if (animeId.isNotEmpty) {
+      _openAnimeById(animeId, isFanDub: isFanDub);
+    } else {
+      _openNotificationsPage();
+    }
+  }
+
+  void _openAnimeById(String animeId, {bool isFanDub = false}) {
+    if (isFanDub) {
+      for (final fd in _fanDubList) {
+        if (fd.id == animeId) {
+          _openAnime(fd.toAnimeItem(), isFanDub: true);
+          return;
+        }
+      }
+    }
+    for (final a in _animeList) {
+      if (a.animeId == animeId) {
+        _openAnime(a);
+        return;
+      }
+    }
+    _openNotificationsPage();
   }
 
   void _onSplashFinished() {
     if (!mounted) return;
     setState(() => _splashVisible = false);
     _checkForUpdate(manual: false);
+    _initNotificationsAfterLoad();
+    final pending = _pendingNotifTap;
+    if (pending != null) {
+      _pendingNotifTap = null;
+      _onNotificationTapped(pending);
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NativeBridge.removeNotificationTapListener(_onNotificationTapped);
     _sessionNotifier.dispose();
     super.dispose();
   }
@@ -254,6 +331,11 @@ class _AniStreamShellState extends State<AniStreamShell> {
         _loadingFanDub = false;
         _initialDataReady = true;
       });
+      if (!_splashVisible && _pendingNotifTap != null) {
+        final pending = _pendingNotifTap!;
+        _pendingNotifTap = null;
+        _onNotificationTapped(pending);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -263,6 +345,29 @@ class _AniStreamShellState extends State<AniStreamShell> {
         _initialDataReady = true;
       });
     }
+  }
+
+  void _openNotificationsPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotificationsScreen(
+          onCheckNow: () => NotificationService.instance.checkForUpdates(
+            session: _session,
+            currentVersion: _currentVersion,
+            showSystemAlerts: false,
+          ),
+          onOpenNotification: (item) {
+            if (item.type == 'app_update') {
+              _checkForUpdate(manual: true);
+              return;
+            }
+            if (item.animeId.isNotEmpty) {
+              _openAnimeById(item.animeId, isFanDub: item.isFanDub);
+            }
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _refreshHistory() async {
@@ -450,6 +555,58 @@ class _AniStreamShellState extends State<AniStreamShell> {
                               size: 36,
                               iconSize: 18,
                               onPressed: _openSearchPage,
+                            ),
+                            const SizedBox(width: 7),
+                            ListenableBuilder(
+                              listenable: NotificationService.instance,
+                              builder: (context, _) {
+                                final unread =
+                                    NotificationService.instance.unreadCount;
+                                return Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    GlassIconButton(
+                                      icon: unread > 0
+                                          ? Icons.notifications_active_rounded
+                                          : Icons.notifications_rounded,
+                                      tooltip: 'Notifications',
+                                      size: 36,
+                                      iconSize: 18,
+                                      active: unread > 0,
+                                      onPressed: _openNotificationsPage,
+                                    ),
+                                    if (unread > 0)
+                                      Positioned(
+                                        right: -2,
+                                        top: -2,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4.5,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(AppConfig.accent),
+                                            borderRadius: BorderRadius.circular(99),
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? const Color(AppConfig.bgDark)
+                                                  : Colors.white,
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            unread > 9 ? '9+' : '$unread',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(width: 7),
                             GlassIconButton(
