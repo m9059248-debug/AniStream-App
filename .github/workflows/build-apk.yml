@@ -21,15 +21,37 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Restore permanent release keystore
+        env:
+          KS_B64: ${{ secrets.ANISTREAM_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANISTREAM_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANISTREAM_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANISTREAM_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing ANISTREAM_KEYSTORE_* GitHub Actions secrets!"
+            exit 1
+          fi
+          printf '%s' "$KS_B64" | base64 -d > android/app/anistream-release.jks
+          cat > android/key.properties <<EOF
+          storePassword=$KS_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=anistream-release.jks
+          EOF
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
       - run: flutter build apk --release
-      - name: Rename APK
+      - name: Verify APK signing fingerprint & rename
         run: |
           APK_NAME="AniStream-${GITHUB_REF_NAME}.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$APK_NAME"
           echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_NAME"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: AniStream-APK
@@ -40,12 +62,12 @@ jobs:
         with:
           name: AniStream ${{ github.ref_name }}
           body: |
-            AniStream Native Flutter Anime Streaming APK (${{ github.ref_name }})!
-            - NO website WebView wrapper & ZERO website ads (direct Supabase API data)
-            - Proper mobile SafeArea (zero overlap with phone time, battery, charging, or notch)
-            - Compact Top Bar + Bottom Navigation: Home, Fan Dub, Search, Profile
-            - Hero carousel, Continue Watching, Trending, Genre chips, 3-column anime grid
-            - Anime Details with likes, seasons, episodes, and comments (with Admin reply + post)
-            - Hardened ad-blocking 16:9 video player (blocks popups & 35+ ad domains) with landscape fullscreen
-            - Dark/Light mode, Watch History, Auth (Login/Signup), and native DownloadManager
+            AniStream Native Flutter Anime Streaming APK (${{ github.ref_name }})
+            - Permanent release signing key enabled (direct in-place updates without uninstalling older versions — one-time reinstall only if upgrading from v3.1.0 or older)
+            - Porcelain neumorphic Sign In / Sign Up UI (Light & Dark mode) with Keep me signed in
+            - Duplicate episodes fix (season mismatch & mirror URL deduplication)
+            - Full Profile (pfp, banner, nickname, username, bio) & threaded comment replies
+            - Support & Contact email: anistrem0975@gmail.com
+            - Automatic in-app update checker + direct APK download
+            - Hardened ad-free player (AbyssPlayer iframe shell + auto mirror domain fallback)
           files: ${{ env.APK_NAME }}
