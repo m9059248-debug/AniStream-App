@@ -329,6 +329,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
           builder: (_, liveSession, _) => _ModalTabScaffold(
             title: liveSession != null ? 'Profile' : 'Account & Settings',
             isLightMode: widget.isLightMode,
+            usePorcelainBg: true,
             child: ProfileScreen(
               supabase: widget.supabase,
               session: liveSession,
@@ -572,11 +573,13 @@ class _ModalTabScaffold extends StatelessWidget {
     required this.title,
     required this.isLightMode,
     required this.child,
+    this.usePorcelainBg = false,
   });
 
   final String title;
   final bool isLightMode;
   final Widget child;
+  final bool usePorcelainBg;
 
   @override
   Widget build(BuildContext context) {
@@ -585,49 +588,65 @@ class _ModalTabScaffold extends StatelessWidget {
     final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
 
     return Scaffold(
-      backgroundColor: Color(isDark ? 0xFF05060B : AppConfig.bgLight),
-      body: AniStreamAmbientBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: Container(
-                    height: 54,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: isDark
+      backgroundColor: Color(isDark ? AppConfig.bgDark : AppConfig.bgLight),
+      body: usePorcelainBg
+          ? ColoredBox(
+              color: Color(isDark ? 0xFF121418 : AppConfig.bgLight),
+              child: _buildBody(context, isDark, textColor, line),
+            )
+          : AniStreamAmbientBackground(
+              child: _buildBody(context, isDark, textColor, line),
+            ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    bool isDark,
+    Color textColor,
+    Color line,
+  ) {
+    return SafeArea(
+      child: Column(
+        children: [
+          ClipRect(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                height: 54,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: usePorcelainBg
+                      ? Color(isDark ? 0xE614171D : 0xEBEDECE6)
+                      : (isDark
                           ? const Color(0xFF080910).withValues(alpha: 0.62)
-                          : Colors.white.withValues(alpha: 0.72),
-                      border: Border(bottom: BorderSide(color: line)),
+                          : Colors.white.withValues(alpha: 0.72)),
+                  border: Border(bottom: BorderSide(color: line)),
+                ),
+                child: Row(
+                  children: [
+                    GlassIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      size: 36,
+                      iconSize: 18,
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
-                    child: Row(
-                      children: [
-                        GlassIconButton(
-                          icon: Icons.arrow_back_rounded,
-                          size: 36,
-                          iconSize: 18,
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          title,
-                          style: TextStyle(
-                            color: textColor,
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(width: 12),
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-              Expanded(child: child),
-            ],
+            ),
           ),
-        ),
+          Expanded(child: child),
+        ],
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:anistream_app/main.dart';
 import 'package:anistream_app/models.dart';
+import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
@@ -163,15 +164,82 @@ void main() {
     expect(updated.email, 'test@example.com');
   });
 
-  testWidgets('Profile screen removes Google login and keeps email/password auth', (tester) async {
+  test('mergeEpisodeRows deduplicates season mismatch and mirror URLs', () {
+    final merged = SupabaseService.mergeEpisodeRows(
+      langRows: [
+        {
+          'season_number': 19,
+          'episode_number': 1,
+          'language': 'Hindi',
+          'episode_title': '394',
+          'stream_url': 'https://player.abyssplayer.com/t1KWHu_Dz',
+        },
+        {
+          'season_number': 19,
+          'episode_number': 12,
+          'language': 'Hindi',
+          'episode_title': '405',
+          'stream_url': 'https://player.abyssplayer.com/-pRmUc53_',
+        },
+      ],
+      linkRows: [
+        {
+          'episode_number': 1,
+          'quality': '720p',
+          'language': 'Hindi',
+          'stream_url': 'https://player.mobomark2021.com/t1KWHu_Dz/',
+          'download_url': 'https://dl.example.com/ep1.mp4',
+        },
+        {
+          'episode_number': 2,
+          'quality': '720p',
+          'language': 'Hindi',
+          'stream_url': 'https://player.abyssplayer.com/6DwSm72-e',
+          'download_url': '',
+        },
+      ],
+      episodesRows: [
+        {
+          'episode_number': 12,
+          'episode_title': '405',
+          'video_url': 'https://player.abyssplayer.com/-pRmUc53_',
+        },
+      ],
+    );
+
+    expect(merged.map((e) => e.episodeNumber).toList(), [1, 2, 12]);
+    expect(merged.every((e) => e.seasonNumber == 19), isTrue);
+    expect(merged.first.sources.length, 1);
+    expect(merged.first.sources.first.downloadUrl, 'https://dl.example.com/ep1.mp4');
+  });
+
+  testWidgets('Profile screen shows Porcelain auth UI, support email, and removes Abyss/Google', (tester) async {
     await tester.pumpWidget(const AniStreamApp());
     await tester.pump();
     await tester.tap(find.byIcon(Icons.person_rounded));
     await tester.pumpAndSettle();
 
     expect(find.text('Continue with Google'), findsNothing);
-    expect(find.text('Log in'), findsWidgets);
-    expect(find.text('Create account'), findsOneWidget);
-    expect(find.text('Forgot password?'), findsOneWidget);
+    expect(find.text('AbyssPlayer Embed'), findsNothing);
+    expect(find.text('ANISTREAM'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
+    expect(find.text('Forgot?'), findsOneWidget);
+    expect(find.text('Keep me signed in'), findsOneWidget);
+
+    await tester.tap(find.text('Sign up'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create your key.'), findsOneWidget);
+    expect(find.text('Full name'), findsOneWidget);
+    expect(find.text('Confirm password'), findsOneWidget);
+    expect(find.text('Create Account'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('anistrem0975@gmail.com'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('anistrem0975@gmail.com'), findsOneWidget);
+    expect(find.text('Support & Contact'), findsOneWidget);
+    expect(find.text('AbyssPlayer Embed'), findsNothing);
   });
 }

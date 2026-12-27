@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -6,7 +7,7 @@ import '../native_bridge.dart';
 import '../supabase_service.dart';
 import '../update_service.dart';
 import '../widgets/glass_widgets.dart';
-import '../widgets/player_view.dart';
+import '../widgets/porcelain_auth_card.dart';
 import '../widgets/update_dialog.dart';
 
 const List<({String name, String url})> _presetAvatars = [
@@ -108,6 +109,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _busy = false;
   bool _mediaBusy = false;
   bool _obscurePassword = true;
+  bool _keepSignedIn = true;
   bool _messageIsSuccess = false;
   bool _showResendVerify = false;
   String _message = '';
@@ -118,6 +120,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _confirmPasswordCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -142,6 +145,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
     super.dispose();
   }
 
@@ -196,6 +200,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final pass = _passwordCtrl.text;
+    final confirmPass = _confirmPasswordCtrl.text;
 
     if (_isSignup && name.length < 2) {
       _setMessage('Kripya apna nickname / naam daalein (kam se kam 2 letters).');
@@ -213,6 +218,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       return;
     }
+    if (_isSignup && pass != confirmPass) {
+      _setMessage('Password aur Confirm password same nahi hain.');
+      return;
+    }
 
     FocusScope.of(context).unfocus();
     setState(() {
@@ -222,10 +231,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
     try {
       if (_isSignup) {
-        final loggedIn = await widget.supabase.signUp(email, pass, name);
+        final loggedIn = await widget.supabase.signUp(
+          email,
+          pass,
+          name,
+          persist: _keepSignedIn,
+        );
         if (!mounted) return;
         if (!loggedIn) {
           setState(() => _isSignup = false);
+          _confirmPasswordCtrl.clear();
           _setMessage(
             'Account ban gaya! Apna email (inbox/spam) verify karke phir login karein.',
             success: true,
@@ -234,9 +249,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           return;
         }
         _passwordCtrl.clear();
+        _confirmPasswordCtrl.clear();
         _setMessage('Account ban gaya aur login ho gaya!', success: true);
       } else {
-        await widget.supabase.signIn(email, pass);
+        await widget.supabase.signIn(
+          email,
+          pass,
+          persist: _keepSignedIn,
+        );
         _passwordCtrl.clear();
       }
       widget.onAuthChanged();
@@ -1002,7 +1022,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final card = Color(isDark ? AppConfig.cardDark : AppConfig.cardLight);
-    final surface = Color(isDark ? AppConfig.surface2Dark : AppConfig.surfaceLight);
     final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
     final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
     final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
@@ -1010,7 +1029,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
       children: [
-        // Logged-in full profile OR Email/Password login/signup card
+        // Logged-in full profile OR Porcelain neumorphic login/signup card
         if (widget.session != null)
           _buildProfileCard(
             widget.session!,
@@ -1020,16 +1039,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
             line: line,
           )
         else
-          _buildAuthCard(
-            isDark: isDark,
-            card: card,
-            surface: surface,
-            textColor: textColor,
-            muted: muted,
-            line: line,
+          PorcelainAuthCard(
+            isSignup: _isSignup,
+            busy: _busy,
+            obscurePassword: _obscurePassword,
+            keepSignedIn: _keepSignedIn,
+            message: _message,
+            messageIsSuccess: _messageIsSuccess,
+            showResendVerify: _showResendVerify,
+            nameCtrl: _nameCtrl,
+            emailCtrl: _emailCtrl,
+            passwordCtrl: _passwordCtrl,
+            confirmPasswordCtrl: _confirmPasswordCtrl,
+            onToggleMode: (signup) => setState(() {
+              _isSignup = signup;
+              _message = '';
+              _showResendVerify = false;
+            }),
+            onToggleObscure: () =>
+                setState(() => _obscurePassword = !_obscurePassword),
+            onToggleKeepSignedIn: (val) => setState(() => _keepSignedIn = val),
+            onForgotPassword: _showForgotPasswordDialog,
+            onSubmit: _submitAuth,
+            onResendVerification: _resendVerification,
           ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
         // Theme setting tile
         Material(
@@ -1042,7 +1077,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: ListTile(
             leading: Icon(
               widget.isLightMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              color: const Color(AppConfig.accent),
+              color: PorcelainPalette.of(context).accent,
             ),
             title: Text(
               widget.isLightMode ? 'Light Mode' : 'Dark Mode',
@@ -1054,7 +1089,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             trailing: Switch(
               value: widget.isLightMode,
-              activeThumbColor: const Color(AppConfig.accent),
+              activeThumbColor: PorcelainPalette.of(context).accent,
               onChanged: (_) => widget.onToggleTheme(),
             ),
           ),
@@ -1062,7 +1097,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         const SizedBox(height: 10),
 
-        // Built-in AbyssPlayer iframe test tile (from player-oifh0u.html)
+        // Support email tile (replaces AbyssPlayer Embed test tile)
         Material(
           color: card,
           shape: RoundedRectangleBorder(
@@ -1071,29 +1106,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           clipBehavior: Clip.antiAlias,
           child: ListTile(
-            leading: const Icon(
-              Icons.play_circle_fill_rounded,
-              color: Color(AppConfig.accent),
+            leading: Icon(
+              Icons.support_agent_rounded,
+              color: PorcelainPalette.of(context).accent,
             ),
             title: Text(
-              'AbyssPlayer Embed',
+              'Support & Contact',
               style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
-              'player.abyssplayer.com/gpWACWwjd',
+              AppConfig.supportEmail,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: muted, fontSize: 12),
+              style: TextStyle(
+                color: PorcelainPalette.of(context).accent,
+                fontSize: 12.2,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            trailing: Icon(Icons.chevron_right_rounded, color: muted),
+            trailing: IconButton(
+              tooltip: 'Copy email',
+              icon: Icon(Icons.copy_rounded, color: muted, size: 18),
+              onPressed: () async {
+                await Clipboard.setData(
+                  const ClipboardData(text: AppConfig.supportEmail),
+                );
+                _showSnack('Support email copy ho gaya: ${AppConfig.supportEmail}');
+              },
+            ),
             onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const _AbyssPlayerTestScreen(
-                    streamUrl: 'https://player.abyssplayer.com/gpWACWwjd',
-                  ),
-                ),
-              );
+              final mailto = Uri(
+                scheme: 'mailto',
+                path: AppConfig.supportEmail,
+                queryParameters: const {
+                  'subject': 'AniStream App Support',
+                },
+              ).toString();
+              NativeBridge.openUrl(mailto);
             },
           ),
         ),
@@ -1651,264 +1700,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildAuthCard({
-    required bool isDark,
-    required Color card,
-    required Color surface,
-    required Color textColor,
-    required Color muted,
-    required Color line,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(AppConfig.accent).withValues(alpha: 0.16),
-                ),
-                child: const Icon(
-                  Icons.person_rounded,
-                  color: Color(AppConfig.accent2),
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _isSignup ? 'Create AniStream Account' : 'Welcome back',
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      _isSignup
-                          ? 'Apni profile, bio, pfp aur comments ke liye signup karein'
-                          : 'Email aur password se app mein seedha login karein',
-                      style: TextStyle(color: muted, fontSize: 11.8),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // Login / Sign up segmented tabs
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: line),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() {
-                      _isSignup = false;
-                      _message = '';
-                      _showResendVerify = false;
-                    }),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: !_isSignup
-                            ? const Color(AppConfig.accent).withValues(alpha: 0.78)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        'Log in',
-                        style: TextStyle(
-                          color: !_isSignup ? Colors.white : muted,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() {
-                      _isSignup = true;
-                      _message = '';
-                      _showResendVerify = false;
-                    }),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _isSignup
-                            ? const Color(AppConfig.accent).withValues(alpha: 0.78)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        'Create account',
-                        style: TextStyle(
-                          color: _isSignup ? Colors.white : muted,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (_isSignup) ...[
-            _field(
-              _nameCtrl,
-              'Nickname / Full Name (e.g. Rohan Sharma)',
-              surface,
-              textColor,
-              muted,
-              line,
-            ),
-            const SizedBox(height: 9),
-          ],
-          _field(
-            _emailCtrl,
-            'Email address',
-            surface,
-            textColor,
-            muted,
-            line,
-            keyboard: TextInputType.emailAddress,
-          ),
-          const SizedBox(height: 9),
-          _field(
-            _passwordCtrl,
-            _isSignup ? 'Password (min 8 characters)' : 'Password',
-            surface,
-            textColor,
-            muted,
-            line,
-            obscure: _obscurePassword,
-            suffix: IconButton(
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_rounded
-                    : Icons.visibility_off_rounded,
-                color: muted,
-                size: 19,
-              ),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
-            ),
-          ),
-          if (!_isSignup)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _showForgotPasswordDialog,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'Forgot password?',
-                  style: TextStyle(
-                    color: Color(AppConfig.accent2),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'Note: Signup ke baad inbox/spam folder se email verify karke login karein.',
-                style: TextStyle(color: muted, fontSize: 11.5, height: 1.35),
-              ),
-            ),
-          const SizedBox(height: 12),
-          GlassButton(
-            label: _busy
-                ? 'Please wait...'
-                : (_isSignup ? 'Create account' : 'Log in'),
-            icon: _isSignup ? Icons.person_add_rounded : Icons.login_rounded,
-            primary: true,
-            expand: true,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            onPressed: _busy ? null : _submitAuth,
-          ),
-          if (_message.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: (_messageIsSuccess
-                        ? const Color(0xFF00E676)
-                        : const Color(AppConfig.accent))
-                    .withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: (_messageIsSuccess
-                          ? const Color(0xFF00E676)
-                          : const Color(AppConfig.accent))
-                      .withValues(alpha: 0.45),
-                ),
-              ),
-              child: Text(
-                _message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _messageIsSuccess
-                      ? const Color(0xFF00E676)
-                      : const Color(AppConfig.accent2),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  height: 1.35,
-                ),
-              ),
-            ),
-          ],
-          if (_showResendVerify)
-            TextButton(
-              onPressed: _busy ? null : _resendVerification,
-              child: const Text(
-                'Resend verification email',
-                style: TextStyle(
-                  color: Color(AppConfig.accent2),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   Widget _label(String text, Color muted) {
     return Text(
       text,
@@ -1960,143 +1751,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Color(AppConfig.accent)),
-        ),
-      ),
-    );
-  }
-}
-
-class _AbyssPlayerTestScreen extends StatefulWidget {
-  const _AbyssPlayerTestScreen({required this.streamUrl});
-  final String streamUrl;
-
-  @override
-  State<_AbyssPlayerTestScreen> createState() => _AbyssPlayerTestScreenState();
-}
-
-class _AbyssPlayerTestScreenState extends State<_AbyssPlayerTestScreen> {
-  bool _isFullscreen = false;
-
-  @override
-  void dispose() {
-    if (_isFullscreen) {
-      NativeBridge.setFullscreenMode(false);
-    }
-    super.dispose();
-  }
-
-  void _toggleFullscreen(bool enabled) {
-    if (_isFullscreen == enabled) return;
-    setState(() => _isFullscreen = enabled);
-    NativeBridge.setFullscreenMode(enabled);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = Color(isDark ? AppConfig.bgDark : AppConfig.bgLight);
-    final surface = Color(isDark ? AppConfig.surfaceDark : AppConfig.surfaceLight);
-    final textColor = Color(isDark ? AppConfig.textDark : AppConfig.textLight);
-    final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
-
-    if (_isFullscreen) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _toggleFullscreen(false);
-        },
-        child: Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            children: [
-              Positioned.fill(
-                child: AniPlayerView(
-                  streamUrl: widget.streamUrl,
-                  onFullscreenChanged: _toggleFullscreen,
-                ),
-              ),
-              Positioned(
-                top: 12,
-                left: 12,
-                child: IconButton(
-                  onPressed: () => _toggleFullscreen(false),
-                  icon: const Icon(
-                    Icons.fullscreen_exit_rounded,
-                    color: Colors.white,
-                  ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black.withValues(alpha: 0.6),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              height: 50,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(
-                color: surface,
-                border: Border(bottom: BorderSide(color: line)),
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: Icon(Icons.arrow_back_rounded, color: textColor),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  Expanded(
-                    child: Text(
-                      'AbyssPlayer Embed',
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Fullscreen',
-                    icon: Icon(Icons.fullscreen_rounded, color: textColor),
-                    onPressed: () => _toggleFullscreen(true),
-                  ),
-                ],
-              ),
-            ),
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Container(
-                color: Colors.black,
-                child: AniPlayerView(
-                  streamUrl: widget.streamUrl,
-                  onFullscreenChanged: _toggleFullscreen,
-                ),
-              ),
-            ),
-            const Expanded(
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'Ad-free AbyssPlayer iframe embed (auto mirror domain fallback active).',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(AppConfig.mutedDark),
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

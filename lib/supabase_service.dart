@@ -143,16 +143,20 @@ class SupabaseService {
     return existing;
   }
 
-  Future<void> _saveSession(AuthSession? session) async {
+  Future<void> _saveSession(AuthSession? session, {bool persist = true}) async {
     _session = session;
-    if (session == null) {
+    if (session == null || !persist) {
       await NativeBridge.removePref(_sessionKey);
     } else {
       await NativeBridge.writePref(_sessionKey, jsonEncode(session.toJson()));
     }
   }
 
-  Future<AuthSession> signIn(String email, String password) async {
+  Future<AuthSession> signIn(
+    String email,
+    String password, {
+    bool persist = true,
+  }) async {
     final res = await _client.post(
       Uri.parse('$_base/auth/v1/token?grant_type=password'),
       headers: {..._headers(), 'Content-Type': 'application/json'},
@@ -165,11 +169,16 @@ class SupabaseService {
       jsonDecode(res.body) as Map<String, dynamic>,
     );
     if (session == null) throw const AniStreamException('Session nahi mila.');
-    await _saveSession(session);
+    await _saveSession(session, persist: persist);
     return session;
   }
 
-  Future<bool> signUp(String email, String password, String nickname) async {
+  Future<bool> signUp(
+    String email,
+    String password,
+    String nickname, {
+    bool persist = true,
+  }) async {
     final trimmedName = nickname.trim();
     final rawUsername = trimmedName.replaceAll(RegExp(r'\s+'), '_');
     final safeUsername = rawUsername.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '');
@@ -214,7 +223,7 @@ class SupabaseService {
 
     final session = AuthSession.fromJson(decoded);
     if (session != null) {
-      await _saveSession(session);
+      await _saveSession(session, persist: persist);
       return true;
     }
     return false; // needs email verify
@@ -553,17 +562,58 @@ class SupabaseService {
       }),
     ]);
 
-    final episodesRows = results[0];
-    final langRows = results[1];
-    final linkRows = results[2];
+    return mergeEpisodeRows(
+      episodesRows: results[0],
+      langRows: results[1],
+      linkRows: results[2],
+    );
+  }
 
-    final map = <String, _EpBuilder>{};
-
+  /// Merges rows from `language_episodes`, `episode_links`, and `episodes`
+  /// without duplicating episodes when tables disagree on `season_number`
+  /// (e.g. legacy tables lack a season column while `language_episodes` has S19)
+  /// or repeat identical / mirror stream URLs.
+  static List<EpisodeGroup> mergeEpisodeRows({
+    required List<Map<String, dynamic>> episodesRows,
+    required List<Map<String, dynamic>> langRows,
+    required List<Map<String, dynamic>> linkRows,
+  }) {
+    final langSeasons = <int>{};
     for (final row in langRows) {
-      final epNum = _toInt(row['episode_number']);
-      final season = _toInt(row['season_number'], fallback: 1);
+      final epNum = _toIntStatic(row['episode_number']);
       final url = (row['stream_url'] ?? '').toString().trim();
       if (epNum <= 0 || url.isEmpty) continue;
+      final sn = _toIntStatic(row['season_number'], fallback: 1);
+      langSeasons.add(sn > 0 ? sn : 1);
+    }
+    // If all language_episodes belong to one season (e.g. S19), assume legacy
+    // tables without a season column belong to that same season.
+    final defaultSeason = langSeasons.length == 1 ? langSeasons.first : 1;
+
+    final map = <String, _EpBuilder>{};
+    final urlToKey = <String, String>{};
+
+    String resolveKey({
+      required int season,
+      required int epNum,
+      required String normUrl,
+      required bool allowUrlMatch,
+    }) {
+      if (allowUrlMatch && normUrl.isNotEmpty) {
+        final matched = urlToKey[normUrl];
+        if (matched != null) return matched;
+      }
+      return 'S$season-E$epNum';
+    }
+
+    // 1. Authoritative season-aware rows from language_episodes
+    for (final row in langRows) {
+      final epNum = _toIntStatic(row['episode_number']);
+      final rawSeason = _toIntStatic(row['season_number'], fallback: 1);
+      final season = rawSeason > 0 ? rawSeason : 1;
+      final url = (row['stream_url'] ?? '').toString().trim();
+      if (epNum <= 0 || url.isEmpty) continue;
+      final normUrl = normalizeStreamUrl(url);
       final key = 'S$season-E$epNum';
       final lang = (row['language'] ?? 'Multi').toString().trim();
       final title = (row['episode_title'] ?? '').toString().trim();
@@ -577,20 +627,31 @@ class SupabaseService {
         language: lang,
         seasonNumber: season,
       ));
+      if (normUrl.isNotEmpty) urlToKey.putIfAbsent(normUrl, () => key);
     }
 
+    // 2. Quality/download links from episode_links (inherit defaultSeason and
+    // merge by normalized stream URL if it already exists under another season)
     for (final row in linkRows) {
-      final epNum = _toInt(row['episode_number']);
+      final epNum = _toIntStatic(row['episode_number']);
       final url = (row['stream_url'] ?? '').toString().trim();
       if (epNum <= 0 || url.isEmpty) continue;
-      final key = 'S1-E$epNum';
+      final normUrl = normalizeStreamUrl(url);
+      final key = resolveKey(
+        season: defaultSeason,
+        epNum: epNum,
+        normUrl: normUrl,
+        allowUrlMatch: true,
+      );
       final lang = (row['language'] ?? '').toString().trim();
       final quality = (row['quality'] ?? '').toString().trim();
       final dl = (row['download_url'] ?? '').toString().trim();
-      final b = map.putIfAbsent(
-        key,
-        () => _EpBuilder(epNum, 1, 'Episode $epNum'),
-      );
+      final existing = map[key];
+      final b = existing ??
+          map.putIfAbsent(
+            key,
+            () => _EpBuilder(epNum, defaultSeason, 'Episode $epNum'),
+          );
       final labelParts = [
         if (lang.isNotEmpty) lang,
         if (quality.isNotEmpty) quality,
@@ -601,26 +662,41 @@ class SupabaseService {
         downloadUrl: dl,
         language: lang,
         quality: quality,
-        seasonNumber: 1,
+        seasonNumber: b.season,
       ));
+      if (normUrl.isNotEmpty) urlToKey.putIfAbsent(normUrl, () => key);
     }
 
+    // 3. Legacy rows from episodes table
     for (final row in episodesRows) {
-      final epNum = _toInt(row['episode_number']);
+      final epNum = _toIntStatic(row['episode_number']);
       final url = (row['video_url'] ?? '').toString().trim();
       if (epNum <= 0 || url.isEmpty) continue;
-      final key = 'S1-E$epNum';
+      final normUrl = normalizeStreamUrl(url);
+      final key = resolveKey(
+        season: defaultSeason,
+        epNum: epNum,
+        normUrl: normUrl,
+        allowUrlMatch: true,
+      );
       final title = (row['episode_title'] ?? '').toString().trim();
       final b = map.putIfAbsent(
         key,
-        () => _EpBuilder(epNum, 1, title.isNotEmpty ? title : 'Episode $epNum'),
+        () => _EpBuilder(
+          epNum,
+          defaultSeason,
+          title.isNotEmpty ? title : 'Episode $epNum',
+        ),
       );
       b.addSource(EpisodeSource(
-        label: _isDirectVideoUrl(url) ? 'Direct HD' : 'Server ${b.sources.length + 1}',
+        label: _isDirectVideoUrlStatic(url)
+            ? 'Direct HD'
+            : 'Server ${b.sources.length + 1}',
         streamUrl: url,
-        downloadUrl: _isDirectVideoUrl(url) ? url : '',
-        seasonNumber: 1,
+        downloadUrl: _isDirectVideoUrlStatic(url) ? url : '',
+        seasonNumber: b.season,
       ));
+      if (normUrl.isNotEmpty) urlToKey.putIfAbsent(normUrl, () => key);
     }
 
     final list = map.values.map((b) => b.build()).toList()
@@ -631,6 +707,27 @@ class SupabaseService {
     return list;
   }
 
+  static String normalizeStreamUrl(String raw) {
+    final trimmed = raw.trim().toLowerCase().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isEmpty) return '';
+    return trimmed
+        .replaceFirst('http://', 'https://')
+        .replaceAll('mobomark2021.com', 'abyssplayer.com');
+  }
+
+  static int _toIntStatic(dynamic v, {int fallback = 0}) {
+    if (v is num) return v.toInt();
+    return int.tryParse((v ?? '').toString()) ?? fallback;
+  }
+
+  static bool _isDirectVideoUrlStatic(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('.mp4') ||
+        lower.contains('.m3u8') ||
+        lower.contains('workers.dev') ||
+        lower.contains('onjrnm.vip');
+  }
+
   Future<List<EpisodeGroup>> fetchFanDubEpisodes(String fanDubAnimeId) async {
     final rows = await _safeGet('fan_dub_episodes', {
       'select': 'episode_number,episode_title,stream_url,download_url',
@@ -638,14 +735,15 @@ class SupabaseService {
       'order': 'episode_number.asc',
       'limit': '500',
     });
-    final list = <EpisodeGroup>[];
+    final map = <int, EpisodeGroup>{};
     for (final row in rows) {
       final epNum = _toInt(row['episode_number']);
       final url = (row['stream_url'] ?? '').toString().trim();
       if (epNum <= 0 || url.isEmpty) continue;
+      if (map.containsKey(epNum)) continue;
       final title = (row['episode_title'] ?? 'Episode $epNum').toString().trim();
       final dl = (row['download_url'] ?? '').toString().trim();
-      list.add(EpisodeGroup(
+      map[epNum] = EpisodeGroup(
         episodeNumber: epNum,
         title: title.isNotEmpty ? title : 'Episode $epNum',
         sources: [
@@ -656,8 +754,10 @@ class SupabaseService {
             language: 'Hindi',
           ),
         ],
-      ));
+      );
     }
+    final list = map.values.toList()
+      ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
     return list;
   }
 
@@ -684,14 +784,6 @@ class SupabaseService {
   int _toInt(dynamic v, {int fallback = 0}) {
     if (v is num) return v.toInt();
     return int.tryParse((v ?? '').toString()) ?? fallback;
-  }
-
-  bool _isDirectVideoUrl(String url) {
-    final lower = url.toLowerCase();
-    return lower.contains('.mp4') ||
-        lower.contains('.m3u8') ||
-        lower.contains('workers.dev') ||
-        lower.contains('onjrnm.vip');
   }
 
   // ---------- LIKES ----------
@@ -879,11 +971,31 @@ class _EpBuilder {
   final int season;
   final String title;
   final List<EpisodeSource> sources = [];
-  final Set<String> _seenUrls = {};
+  final Map<String, int> _seenNormUrls = {};
 
   void addSource(EpisodeSource s) {
-    if (_seenUrls.add(s.streamUrl)) {
+    final norm = SupabaseService.normalizeStreamUrl(s.streamUrl);
+    final existingIdx = _seenNormUrls[norm];
+    if (existingIdx == null) {
+      _seenNormUrls[norm] = sources.length;
       sources.add(s);
+      return;
+    }
+    final cur = sources[existingIdx];
+    final nextDl = cur.downloadUrl.isNotEmpty ? cur.downloadUrl : s.downloadUrl;
+    final nextQual = cur.quality.isNotEmpty ? cur.quality : s.quality;
+    final nextLang = cur.language.isNotEmpty ? cur.language : s.language;
+    if (nextDl != cur.downloadUrl ||
+        nextQual != cur.quality ||
+        nextLang != cur.language) {
+      sources[existingIdx] = EpisodeSource(
+        label: cur.label,
+        streamUrl: cur.streamUrl,
+        downloadUrl: nextDl,
+        language: nextLang,
+        quality: nextQual,
+        seasonNumber: cur.seasonNumber,
+      );
     }
   }
 

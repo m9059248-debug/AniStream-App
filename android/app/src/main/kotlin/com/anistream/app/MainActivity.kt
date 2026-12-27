@@ -107,7 +107,7 @@ class MainActivity : FlutterActivity() {
                         try {
                             @Suppress("DEPRECATION")
                             val info = packageManager.getPackageInfo(packageName, 0)
-                            result.success(info.versionName ?: "3.0.0")
+                            result.success(info.versionName ?: "3.1.0")
                         } catch (_: Exception) {
                             result.success(null)
                         }

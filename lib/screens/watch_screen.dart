@@ -321,35 +321,47 @@ class _WatchScreenState extends State<WatchScreen> {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: List.generate(widget.episodes.length, (i) {
-                      final ep = widget.episodes[i];
-                      final active = i == _episodeIndex;
-                      return GestureDetector(
-                        onTap: () => _selectEpisode(i),
-                        child: Container(
-                          width: 54,
-                          height: 42,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: active ? const Color(AppConfig.accent) : card,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
+                    children: () {
+                      final hasMultiSeason = widget.episodes
+                              .map((e) => e.seasonNumber)
+                              .toSet()
+                              .length >
+                          1;
+                      return List.generate(widget.episodes.length, (i) {
+                        final ep = widget.episodes[i];
+                        final active = i == _episodeIndex;
+                        final label = hasMultiSeason
+                            ? 'S${ep.seasonNumber} E${ep.episodeNumber}'
+                            : '${ep.episodeNumber}';
+                        return GestureDetector(
+                          onTap: () => _selectEpisode(i),
+                          child: Container(
+                            width: hasMultiSeason ? 72 : 54,
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
                               color: active
                                   ? const Color(AppConfig.accent)
-                                  : line,
+                                  : card,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: active
+                                    ? const Color(AppConfig.accent)
+                                    : line,
+                              ),
+                            ),
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                color: active ? Colors.white : textColor,
+                                fontWeight: FontWeight.w800,
+                                fontSize: hasMultiSeason ? 12.2 : 13.5,
+                              ),
                             ),
                           ),
-                          child: Text(
-                            '${ep.episodeNumber}',
-                            style: TextStyle(
-                              color: active ? Colors.white : textColor,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
+                        );
+                      });
+                    }(),
                   ),
 
                   if (widget.allAnime.isNotEmpty) ...[
