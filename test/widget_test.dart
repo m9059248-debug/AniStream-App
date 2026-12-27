@@ -3,6 +3,7 @@ import 'package:anistream_app/models.dart';
 import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
+import 'package:anistream_app/widgets/player_view.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
 import 'package:anistream_app/widgets/startup_splash.dart';
 import 'package:flutter/services.dart';
@@ -327,5 +328,20 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(milliseconds: 400));
     expect(finished, isTrue);
+  });
+
+  test('PlayerTrack.fromMap parses multi-audio track metadata cleanly', () {
+    final track = PlayerTrack.fromMap({
+      'groupIndex': 1,
+      'trackIndex': 2,
+      'label': 'Hindi · Stereo',
+      'language': 'hin',
+      'selected': true,
+    });
+    expect(track.groupIndex, 1);
+    expect(track.trackIndex, 2);
+    expect(track.label, 'Hindi · Stereo');
+    expect(track.language, 'hin');
+    expect(track.selected, isTrue);
   });
 }

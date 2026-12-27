@@ -43,6 +43,10 @@ class _WatchScreenState extends State<WatchScreen> {
   late int _episodeIndex;
   int _sourceIndex = 0;
   bool _isFullscreen = false;
+  AniPlayerController? _playerController;
+  String _engine = '';
+  List<PlayerTrack> _audioTracks = const [];
+  List<PlayerTrack> _subtitleTracks = const [];
 
   EpisodeGroup get _currentEpisode => widget.episodes[_episodeIndex];
   EpisodeSource get _currentSource =>
@@ -77,13 +81,48 @@ class _WatchScreenState extends State<WatchScreen> {
     widget.onHistoryUpdated();
   }
 
+  void _resetPlayerTracks() {
+    _playerController = null;
+    _engine = '';
+    _audioTracks = const [];
+    _subtitleTracks = const [];
+  }
+
   void _selectEpisode(int index) {
     if (index < 0 || index >= widget.episodes.length) return;
     setState(() {
       _episodeIndex = index;
       _sourceIndex = 0;
+      _resetPlayerTracks();
     });
     _recordHistory();
+  }
+
+  void _onTracksChanged(
+    String engine,
+    List<PlayerTrack> audioTracks,
+    List<PlayerTrack> subtitleTracks,
+  ) {
+    if (!mounted) return;
+    setState(() {
+      _engine = engine;
+      _audioTracks = audioTracks;
+      _subtitleTracks = subtitleTracks;
+    });
+  }
+
+  Future<void> _selectAudio(PlayerTrack track) async {
+    await _playerController?.selectAudioTrack(track);
+  }
+
+  Future<void> _selectSubtitle(PlayerTrack? track) async {
+    await _playerController?.selectSubtitleTrack(track);
+  }
+
+  Future<void> _openExternalPlayer() async {
+    final url = _currentSource.streamUrl;
+    if (url.isEmpty) return;
+    await NativeBridge.openUrl(url);
   }
 
   Future<void> _downloadCurrent() async {
@@ -136,6 +175,8 @@ class _WatchScreenState extends State<WatchScreen> {
                 child: AniPlayerView(
                   streamUrl: _currentSource.streamUrl,
                   onFullscreenChanged: _toggleFullscreen,
+                  onControllerReady: (c) => _playerController = c,
+                  onTracksChanged: _onTracksChanged,
                 ),
               ),
               Positioned(
@@ -154,6 +195,8 @@ class _WatchScreenState extends State<WatchScreen> {
         ),
       );
     }
+
+    final anySubSelected = _subtitleTracks.any((t) => t.selected);
 
     return Scaffold(
       backgroundColor: bg,
@@ -190,7 +233,9 @@ class _WatchScreenState extends State<WatchScreen> {
                           ),
                         ),
                         Text(
-                          'Episode ${_currentEpisode.episodeNumber} · Ad-Free Player',
+                          _audioTracks.length > 1
+                              ? 'Episode ${_currentEpisode.episodeNumber} · ${_audioTracks.length} Audio Tracks'
+                              : 'Episode ${_currentEpisode.episodeNumber} · ${_engine == 'exoplayer' ? 'HD Multi-Audio Player' : 'Ad-Free Player'}',
                           style: const TextStyle(
                             color: Color(AppConfig.accent2),
                             fontSize: 11,
@@ -209,7 +254,7 @@ class _WatchScreenState extends State<WatchScreen> {
               ),
             ),
 
-            // 16:9 Hardened Ad-Free Video Player
+            // 16:9 Dual-Engine Video Player (ExoPlayer Multi-Audio + Ad-Free AbyssPlayer iframe)
             AspectRatio(
               aspectRatio: 16 / 9,
               child: Container(
@@ -217,6 +262,8 @@ class _WatchScreenState extends State<WatchScreen> {
                 child: AniPlayerView(
                   streamUrl: _currentSource.streamUrl,
                   onFullscreenChanged: _toggleFullscreen,
+                  onControllerReady: (c) => _playerController = c,
+                  onTracksChanged: _onTracksChanged,
                 ),
               ),
             ),
@@ -226,7 +273,7 @@ class _WatchScreenState extends State<WatchScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
                 children: [
-                  // Prev / Next / Download bar
+                  // Prev / Next / Download / External Player bar
                   Row(
                     children: [
                       Expanded(
@@ -267,10 +314,169 @@ class _WatchScreenState extends State<WatchScreen> {
                           onPressed: _downloadCurrent,
                         ),
                       ],
+                      if (_engine == 'exoplayer') ...[
+                        const SizedBox(width: 8),
+                        GlassIconButton(
+                          icon: Icons.open_in_new_rounded,
+                          tooltip: 'Open in external player',
+                          size: 40,
+                          iconSize: 19,
+                          onPressed: _openExternalPlayer,
+                        ),
+                      ],
                     ],
                   ),
 
-                  // Server / Language switcher
+                  // Live Multi-Audio Track Switcher (ExoPlayer)
+                  if (_audioTracks.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.audiotrack_rounded,
+                          size: 16,
+                          color: Color(AppConfig.accent2),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Audio Language (${_audioTracks.length})',
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _audioTracks.map((track) {
+                        return ChoiceChip(
+                          label: Text(track.label),
+                          selected: track.selected,
+                          showCheckmark: false,
+                          onSelected: (_) => _selectAudio(track),
+                          selectedColor: const Color(AppConfig.accent),
+                          backgroundColor: card,
+                          labelStyle: TextStyle(
+                            color: track.selected ? Colors.white : muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(
+                            color: track.selected
+                                ? const Color(AppConfig.accent)
+                                : line,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ] else if (_engine == 'iframe') ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: line),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.volume_up_rounded,
+                            size: 16,
+                            color: Color(AppConfig.accent2),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Multi-audio: Player ke andar audio / gear (⚙) icon se language switch karein.',
+                              style: TextStyle(
+                                color: muted,
+                                fontSize: 11.8,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Live Embedded Subtitle Track Switcher (ExoPlayer)
+                  if (_subtitleTracks.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.subtitles_rounded,
+                          size: 16,
+                          color: Color(AppConfig.accent2),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Subtitles (${_subtitleTracks.length})',
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Off'),
+                          selected: !anySubSelected,
+                          showCheckmark: false,
+                          onSelected: (_) => _selectSubtitle(null),
+                          selectedColor: const Color(AppConfig.accent),
+                          backgroundColor: card,
+                          labelStyle: TextStyle(
+                            color: !anySubSelected ? Colors.white : muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(
+                            color: !anySubSelected
+                                ? const Color(AppConfig.accent)
+                                : line,
+                          ),
+                        ),
+                        ..._subtitleTracks.map((track) {
+                          return ChoiceChip(
+                            label: Text(track.label),
+                            selected: track.selected,
+                            showCheckmark: false,
+                            onSelected: (_) => _selectSubtitle(track),
+                            selectedColor: const Color(AppConfig.accent),
+                            backgroundColor: card,
+                            labelStyle: TextStyle(
+                              color: track.selected ? Colors.white : muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            side: BorderSide(
+                              color: track.selected
+                                  ? const Color(AppConfig.accent)
+                                  : line,
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ],
+
+                  // Server / Quality / Language switcher
                   if (_currentEpisode.sources.length > 1) ...[
                     const SizedBox(height: 14),
                     Text(
@@ -292,7 +498,10 @@ class _WatchScreenState extends State<WatchScreen> {
                           label: Text(src.label),
                           selected: active,
                           showCheckmark: false,
-                          onSelected: (_) => setState(() => _sourceIndex = i),
+                          onSelected: (_) => setState(() {
+                            _sourceIndex = i;
+                            _resetPlayerTracks();
+                          }),
                           selectedColor: const Color(AppConfig.accent),
                           backgroundColor: card,
                           labelStyle: TextStyle(
