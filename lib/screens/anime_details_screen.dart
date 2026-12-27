@@ -204,6 +204,54 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
     }
   }
 
+  Future<void> _confirmDeleteComment(CommentItem comment) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Comment delete karein?'),
+        content: Text(
+          comment.isReply
+              ? 'Kya aap apna yeh reply delete karna chahte hain?'
+              : 'Kya aap apna yeh comment delete karna chahte hain?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: Color(AppConfig.accent2)),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.supabase.deleteComment(comment.id);
+      final fresh = await widget.supabase.fetchComments(widget.anime.animeId);
+      if (!mounted) return;
+      setState(() {
+        _comments = fresh;
+        if (_activeReplyParentId == comment.id) {
+          _activeReplyParentId = null;
+          _activeReplyToName = null;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Comment delete ho gaya!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
+
   void _openEpisode(int index) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -361,8 +409,13 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                                     ),
                                   if (widget.anime.season.isNotEmpty)
                                     _Pill(label: widget.anime.season),
-                                  if (widget.anime.language.isNotEmpty)
-                                    _Pill(label: widget.anime.language),
+                                  for (final lang in parseDisplayLanguages(
+                                    widget.anime.language,
+                                    _episodes
+                                        .expand((e) => e.sources)
+                                        .map((s) => s.language),
+                                  ))
+                                    _Pill(label: lang),
                                 ],
                               ),
                             ],
@@ -384,8 +437,10 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                     Expanded(
                       child: GlassButton(
                         label: _episodes.isNotEmpty
-                            ? 'Watch EP ${_episodes.first.episodeNumber}'
-                            : (_loadingEpisodes ? 'Loading...' : 'No Episodes'),
+                            ? 'Watch Episode'
+                            : (_loadingEpisodes
+                                ? 'Loading Episodes...'
+                                : 'No Episodes'),
                         icon: Icons.play_arrow_rounded,
                         primary: true,
                         expand: true,
@@ -913,6 +968,35 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                 ),
                 muted: muted,
               ),
+              if (root.canDelete(widget.supabase.currentSession?.userId)) ...[
+                const SizedBox(width: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(99),
+                  onTap: () => _confirmDeleteComment(root),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 13.5,
+                          color: Color(AppConfig.accent2),
+                        ),
+                        SizedBox(width: 3),
+                        Text(
+                          'Delete',
+                          style: TextStyle(
+                            color: Color(AppConfig.accent2),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               if (replies.isNotEmpty) ...[
                 const SizedBox(width: 10),
                 Text(
@@ -1046,12 +1130,45 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
           ),
         ),
         const SizedBox(height: 3),
-        _buildReplyChip(
-          onTap: () => _startReply(
-            rootParentId: rootId,
-            replyToName: reply.userName,
-          ),
-          muted: muted,
+        Row(
+          children: [
+            _buildReplyChip(
+              onTap: () => _startReply(
+                rootParentId: rootId,
+                replyToName: reply.userName,
+              ),
+              muted: muted,
+            ),
+            if (reply.canDelete(widget.supabase.currentSession?.userId)) ...[
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(99),
+                onTap: () => _confirmDeleteComment(reply),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.delete_outline_rounded,
+                        size: 13,
+                        color: Color(AppConfig.accent2),
+                      ),
+                      SizedBox(width: 3),
+                      Text(
+                        'Delete',
+                        style: TextStyle(
+                          color: Color(AppConfig.accent2),
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ],
     );

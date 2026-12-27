@@ -242,4 +242,69 @@ void main() {
     expect(find.text('Support & Contact'), findsOneWidget);
     expect(find.text('AbyssPlayer Embed'), findsNothing);
   });
+
+  test('parseDisplayLanguages normalizes typos, splits tokens, and merges episode langs', () {
+    expect(
+      parseDisplayLanguages(
+        'Hindi-Tamil- Telglu-English-Japenese #fandub',
+        ['Hindi', 'Japanese'],
+      ),
+      ['Hindi', 'Japanese', 'Tamil', 'Telugu', 'English'],
+    );
+    expect(
+      parseDisplayLanguages('Hindi', ['English', 'Multi Language']),
+      ['English', 'Multi Audio', 'Hindi'],
+    );
+  });
+
+  test('CommentItem.canDelete verifies ownership and rejects unsafe avatar schemes', () {
+    final c = CommentItem.fromJson(
+      {
+        'id': '55',
+        'anime_id': 'one-piece',
+        'user_id': 'owner-1',
+        'user_name': 'Rohan',
+        'comment_text': 'Nice ep!',
+        'created_at': '2026-12-27T01:00:00Z',
+        'user_avatar_url': 'javascript:alert(1)',
+      },
+      'https://example.supabase.co',
+    );
+    expect(c.canDelete('owner-1'), isTrue);
+    expect(c.canDelete('other-2'), isFalse);
+    expect(c.canDelete(null), isFalse);
+    expect(c.avatarUrl, isNull);
+  });
+
+  testWidgets('RecommendedAnimeSection renders horizontal poster strip', (tester) async {
+    final sample = List.generate(
+      6,
+      (i) => AnimeItem(
+        animeId: 'a$i',
+        title: 'Anime $i',
+        thumbnailUrl: '',
+        bannerUrl: '',
+        description: '',
+        genre: 'Action',
+        season: 'Fall 2026',
+        language: 'Hindi, English',
+        status: 'Ongoing',
+        createdAt: '2026-12-01',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RecommendedAnimeSection(
+            items: sample,
+            likeCounts: const {},
+            likedIds: const {},
+            onOpenAnime: (_) {},
+          ),
+        ),
+      ),
+    );
+    final listView = tester.widget<ListView>(find.byType(ListView));
+    expect(listView.scrollDirection, Axis.horizontal);
+  });
 }

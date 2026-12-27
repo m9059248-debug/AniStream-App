@@ -86,7 +86,8 @@ class _ScoredAnime {
   final int likes;
 }
 
-/// Reusable 3-column recommendation grid shown at the bottom of Details & Watch.
+/// Reusable single-row horizontal poster strip (`| | | | | |`) shown at the
+/// bottom of Details & Watch screens.
 class RecommendedAnimeSection extends StatelessWidget {
   const RecommendedAnimeSection({
     super.key,
@@ -156,29 +157,30 @@ class RecommendedAnimeSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 12,
-            childAspectRatio: 0.60,
+        SizedBox(
+          height: 204,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 1),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (_, i) {
+              final anime = items[i];
+              return SizedBox(
+                width: 118,
+                child: AnimeCard(
+                  anime: anime,
+                  badgeText: anime.isMovie
+                      ? 'MOVIE'
+                      : (anime.isOngoing ? 'ONGOING' : null),
+                  likeCount: likeCounts[anime.animeId] ?? 0,
+                  isLiked: likedIds.contains(anime.animeId),
+                  onTap: () => onOpenAnime(anime),
+                ),
+              );
+            },
           ),
-          itemCount: items.length,
-          itemBuilder: (_, i) {
-            final anime = items[i];
-            return AnimeCard(
-              anime: anime,
-              badgeText: anime.isMovie
-                  ? 'MOVIE'
-                  : (anime.isOngoing ? 'ONGOING' : null),
-              likeCount: likeCounts[anime.animeId] ?? 0,
-              isLiked: likedIds.contains(anime.animeId),
-              onTap: () => onOpenAnime(anime),
-            );
-          },
         ),
       ],
     );

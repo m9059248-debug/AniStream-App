@@ -1,14 +1,76 @@
-/// Converts DiceBear SVG URLs to PNG so Flutter's native image decoder renders them.
+/// Converts DiceBear SVG URLs to PNG so Flutter's native image decoder renders them,
+/// and rejects non-HTTP(S) schemes for safety.
 String normalizeAvatarDisplayUrl(String url) {
   final trimmed = url.trim();
-  if (trimmed.contains('api.dicebear.com/') && trimmed.contains('/svg')) {
-    var updated = trimmed.replaceFirst('/svg', '/png');
+  final lower = trimmed.toLowerCase();
+  if (!lower.startsWith('https://') && !lower.startsWith('http://')) {
+    return '';
+  }
+  if (lower.contains('api.dicebear.com/') && lower.contains('/svg')) {
+    var updated = trimmed.replaceFirst(RegExp(r'/svg', caseSensitive: false), '/png');
     if (!updated.contains('size=')) {
       updated += updated.contains('?') ? '&size=256' : '?size=256';
     }
     return updated;
   }
   return trimmed;
+}
+
+/// Parses messy language strings (e.g. "Hindi-English-Japenese") plus loaded
+/// episode languages into clean, deduplicated pills.
+List<String> parseDisplayLanguages(
+  String raw, [
+  Iterable<String> episodeLanguages = const [],
+]) {
+  final result = <String>[];
+  final seen = <String>{};
+
+  void addNormalized(String token) {
+    final clean = token
+        .replaceAll(RegExp(r'#\w+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (clean.isEmpty) return;
+    final lower = clean.toLowerCase();
+
+    final mapped = <String>[];
+    if (lower.contains('hindi')) mapped.add('Hindi');
+    if (lower.contains('english') || lower == 'eng') mapped.add('English');
+    if (lower.contains('japan') ||
+        lower.contains('japn') ||
+        lower.contains('japen') ||
+        lower == 'jpn' ||
+        lower == 'sub') {
+      mapped.add('Japanese');
+    }
+    if (lower.contains('tamil')) mapped.add('Tamil');
+    if (lower.contains('telugu') || lower.contains('telglu')) {
+      mapped.add('Telugu');
+    }
+    if (lower.contains('multi')) mapped.add('Multi Audio');
+
+    if (mapped.isEmpty) {
+      if (lower.length >= 3 && lower.length <= 18) {
+        final titled = clean[0].toUpperCase() + clean.substring(1);
+        if (seen.add(lower)) result.add(titled);
+      }
+      return;
+    }
+
+    for (final m in mapped) {
+      if (seen.add(m.toLowerCase())) result.add(m);
+    }
+  }
+
+  for (final lang in episodeLanguages) {
+    for (final part in lang.split(RegExp(r'[,/|&-]+'))) {
+      addNormalized(part);
+    }
+  }
+  for (final part in raw.split(RegExp(r'[,/|&-]+'))) {
+    addNormalized(part);
+  }
+  return result;
 }
 
 class AnimeItem {
@@ -160,6 +222,7 @@ class CommentItem {
     required this.userName,
     required this.commentText,
     required this.createdAt,
+    this.userId = '',
     this.adminReply,
     this.avatarUrl,
     this.avatarPath,
@@ -178,6 +241,7 @@ class CommentItem {
   final String userName;
   final String commentText;
   final String createdAt;
+  final String userId;
   final String? adminReply;
   final String? avatarUrl;
   final String? avatarPath;
@@ -187,6 +251,11 @@ class CommentItem {
 
   bool get isReply => parentId != null && parentId!.isNotEmpty;
   String get body => displayText ?? commentText;
+  bool canDelete(String? currentUserId) =>
+      currentUserId != null &&
+      currentUserId.isNotEmpty &&
+      userId.isNotEmpty &&
+      userId == currentUserId;
 
   String get relativeTime {
     final dt = DateTime.tryParse(createdAt)?.toLocal();
@@ -227,7 +296,8 @@ class CommentItem {
     if (resolvedSignedAvatar != null && resolvedSignedAvatar.isNotEmpty) {
       resolved = resolvedSignedAvatar;
     } else if (directAvatar != null && directAvatar.trim().isNotEmpty) {
-      resolved = normalizeAvatarDisplayUrl(directAvatar.trim());
+      final norm = normalizeAvatarDisplayUrl(directAvatar.trim());
+      resolved = norm.isNotEmpty ? norm : null;
     } else if (avatarPath != null && avatarPath.isNotEmpty) {
       resolved = '$supabaseUrl/storage/v1/object/public/avatars/$avatarPath';
     }
@@ -237,6 +307,7 @@ class CommentItem {
       userName: (json['user_name'] ?? 'Anime Fan').toString(),
       commentText: rawText,
       createdAt: (json['created_at'] ?? '').toString(),
+      userId: (json['user_id'] ?? '').toString().trim(),
       adminReply: (json['admin_reply'] as String?)?.trim().isEmpty == true
           ? null
           : json['admin_reply'] as String?,

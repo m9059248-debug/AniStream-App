@@ -133,11 +133,14 @@ class AniPlayerView(
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
         settings.allowFileAccess = false
-        settings.allowContentAccess = true
+        settings.allowContentAccess = false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            settings.safeBrowsingEnabled = true
+        }
         // Hard-block popup ad tabs & windows
         settings.javaScriptCanOpenWindowsAutomatically = false
         settings.setSupportMultipleWindows(false)
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -167,6 +170,10 @@ class AniPlayerView(
             ): Boolean {
                 val req = request ?: return true
                 val url = req.url ?: return true
+                val scheme = url.scheme?.lowercase() ?: ""
+                if (scheme != "https" && scheme != "http") {
+                    return true
+                }
                 val host = url.host?.lowercase() ?: ""
                 if (AD_HOST_KEYWORDS.any { host.contains(it) }) {
                     return true
@@ -240,11 +247,14 @@ class AniPlayerView(
         val streamUrl = extractStreamUrl(rawInput)
         if (streamUrl.isEmpty()) return
         val lower = streamUrl.lowercase()
-        allowedHost = try {
-            Uri.parse(streamUrl).host?.lowercase() ?: ""
+        val parsed = try {
+            Uri.parse(streamUrl)
         } catch (_: Exception) {
-            ""
+            null
         }
+        val scheme = parsed?.scheme?.lowercase() ?: ""
+        if (scheme != "https" && scheme != "http") return
+        allowedHost = parsed?.host?.lowercase() ?: ""
 
         val isDirectVideo = lower.endsWith(".mp4") ||
             lower.contains(".mp4?") ||
@@ -369,6 +379,7 @@ class AniPlayerView(
         hideCustomView()
         webView.stopLoading()
         webView.loadUrl("about:blank")
+        webView.removeAllViews()
         webView.destroy()
     }
 }

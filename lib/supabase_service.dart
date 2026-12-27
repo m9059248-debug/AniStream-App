@@ -881,13 +881,22 @@ class SupabaseService {
         'Comment ya reply karne ke liye pehle Profile icon se login karein.',
       );
     }
+    final cleanText = text.trim();
+    if (cleanText.isEmpty) {
+      throw const AniStreamException('Comment khaali nahi ho sakta.');
+    }
+    if (cleanText.length > 1000) {
+      throw const AniStreamException(
+        'Comment 1000 characters se chhota hona chahiye.',
+      );
+    }
     final formattedText = (parentId != null && replyToName != null)
         ? CommentItem.formatReplyText(
             parentId: parentId,
             replyToName: replyToName,
-            text: text,
+            text: cleanText,
           )
-        : text.trim();
+        : cleanText;
 
     final res = await _client.post(
       Uri.parse('$_base/rest/v1/anime_comments'),
@@ -907,6 +916,39 @@ class SupabaseService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw AniStreamException(_err(res, 'Comment post nahi hua'));
     }
+  }
+
+  Future<void> deleteComment(String commentId) async {
+    final s = await getSession();
+    if (s == null) {
+      throw const AniStreamException('Comment delete karne ke liye login karein.');
+    }
+    final uri = Uri.parse('$_base/rest/v1/anime_comments').replace(
+      queryParameters: {
+        'id': 'eq.$commentId',
+        'user_id': 'eq.${s.userId}',
+      },
+    );
+    final res = await _client.delete(
+      uri,
+      headers: {
+        ..._headers(token: s.accessToken),
+        'Prefer': 'return=representation',
+      },
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AniStreamException(_err(res, 'Comment delete nahi hua'));
+    }
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is List && decoded.isEmpty) {
+        throw const AniStreamException(
+          'Yeh comment delete nahi ho saka (sirf apna comment delete kar sakte hain).',
+        );
+      }
+    } on AniStreamException {
+      rethrow;
+    } catch (_) {}
   }
 
   // ---------- WATCH HISTORY (Local + Supabase Sync) ----------

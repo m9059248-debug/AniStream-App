@@ -66,14 +66,16 @@ class MainActivity : FlutterActivity() {
                     "downloadFile" -> {
                         val url = call.argument<String>("url")
                         val rawName = call.argument<String>("fileName") ?: "anistream_episode.mp4"
-                        if (url.isNullOrEmpty()) {
-                            result.error("INVALID_URL", "Download URL khaali hai.", null)
+                        val parsedUri = if (!url.isNullOrEmpty()) Uri.parse(url) else null
+                        val scheme = parsedUri?.scheme?.lowercase() ?: ""
+                        if (parsedUri == null || (scheme != "https" && scheme != "http")) {
+                            result.error("INVALID_URL", "Download URL valid nahi hai.", null)
                             return@setMethodCallHandler
                         }
                         val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "episode.mp4" }
                         try {
                             val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                            val req = DownloadManager.Request(Uri.parse(url)).apply {
+                            val req = DownloadManager.Request(parsedUri).apply {
                                 setTitle(safeName)
                                 setDescription("AniStream se download ho raha hai...")
                                 setNotificationVisibility(
@@ -87,7 +89,7 @@ class MainActivity : FlutterActivity() {
                             result.success("enqueued")
                         } catch (_: Exception) {
                             try {
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                startActivity(Intent(Intent.ACTION_VIEW, parsedUri))
                                 result.success("browser")
                             } catch (e: Exception) {
                                 result.error("DL_FAILED", e.message, null)
@@ -98,7 +100,11 @@ class MainActivity : FlutterActivity() {
                         val url = call.argument<String>("url")
                         if (!url.isNullOrEmpty()) {
                             try {
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                val parsed = Uri.parse(url)
+                                val scheme = parsed.scheme?.lowercase() ?: ""
+                                if (scheme == "https" || scheme == "http" || scheme == "mailto") {
+                                    startActivity(Intent(Intent.ACTION_VIEW, parsed))
+                                }
                             } catch (_: Exception) {}
                         }
                         result.success(null)
@@ -107,7 +113,7 @@ class MainActivity : FlutterActivity() {
                         try {
                             @Suppress("DEPRECATION")
                             val info = packageManager.getPackageInfo(packageName, 0)
-                            result.success(info.versionName ?: "3.1.1")
+                            result.success(info.versionName ?: "3.2.0")
                         } catch (_: Exception) {
                             result.success(null)
                         }
