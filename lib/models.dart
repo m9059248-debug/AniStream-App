@@ -117,6 +117,19 @@ class AnimeItem {
   bool get isOngoing =>
       !isMovie && status.trim().toLowerCase() == 'ongoing';
 
+  Map<String, dynamic> toJson() => {
+        'anime_id': animeId,
+        'title': title,
+        'thumbnail_url': thumbnailUrl,
+        'banner_url': bannerUrl,
+        'description': description,
+        'genre': genre,
+        'season': season,
+        'language': language,
+        'status': status,
+        'created_at': createdAt,
+      };
+
   factory AnimeItem.fromJson(Map<String, dynamic> json) {
     return AnimeItem(
       animeId: (json['anime_id'] ?? json['id'] ?? '').toString(),
@@ -131,6 +144,38 @@ class AnimeItem {
       createdAt: (json['created_at'] ?? '').toString(),
     );
   }
+}
+
+/// Optional extra metadata fetched from AniList (zero load on Supabase).
+class AnimeExtraInfo {
+  const AnimeExtraInfo({
+    this.score,
+    this.format = '',
+    this.studio = '',
+    this.year,
+    this.durationMinutes,
+    this.totalEpisodes,
+    this.source = '',
+    this.nativeTitle = '',
+  });
+
+  final int? score;
+  final String format;
+  final String studio;
+  final int? year;
+  final int? durationMinutes;
+  final int? totalEpisodes;
+  final String source;
+  final String nativeTitle;
+
+  bool get hasAnyData =>
+      score != null ||
+      format.isNotEmpty ||
+      studio.isNotEmpty ||
+      year != null ||
+      durationMinutes != null ||
+      source.isNotEmpty ||
+      nativeTitle.isNotEmpty;
 }
 
 class EpisodeSource {
@@ -201,6 +246,16 @@ class FanDubAnime {
         status: 'Fan Dub',
         createdAt: createdAt,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'slug': slug,
+        'thumbnail_url': thumbnailUrl,
+        'banner_url': bannerUrl,
+        'description': description,
+        'created_at': createdAt,
+      };
 
   factory FanDubAnime.fromJson(Map<String, dynamic> json) {
     return FanDubAnime(

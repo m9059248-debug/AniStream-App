@@ -13,6 +13,7 @@ import 'screens/profile_screen.dart';
 import 'screens/search_screen.dart';
 import 'supabase_service.dart';
 import 'widgets/glass_widgets.dart';
+import 'widgets/startup_splash.dart';
 import 'update_service.dart';
 import 'widgets/update_dialog.dart';
 
@@ -32,7 +33,8 @@ void main() {
 }
 
 class AniStreamApp extends StatefulWidget {
-  const AniStreamApp({super.key});
+  const AniStreamApp({super.key, this.showSplash = true});
+  final bool showSplash;
 
   @override
   State<AniStreamApp> createState() => _AniStreamAppState();
@@ -108,6 +110,7 @@ class _AniStreamAppState extends State<AniStreamApp> {
         supabase: _supabase,
         isLightMode: _isLightMode,
         onToggleTheme: _toggleTheme,
+        showSplash: widget.showSplash,
       ),
     );
   }
@@ -119,11 +122,13 @@ class AniStreamShell extends StatefulWidget {
     required this.supabase,
     required this.isLightMode,
     required this.onToggleTheme,
+    this.showSplash = true,
   });
 
   final SupabaseService supabase;
   final bool isLightMode;
   final VoidCallback onToggleTheme;
+  final bool showSplash;
 
   @override
   State<AniStreamShell> createState() => _AniStreamShellState();
@@ -135,6 +140,8 @@ class _AniStreamShellState extends State<AniStreamShell> {
   int _dockIndex = 0;
   bool _loading = true;
   bool _loadingFanDub = true;
+  bool _initialDataReady = false;
+  late bool _splashVisible;
   String? _error;
 
   List<AnimeItem> _animeList = const [];
@@ -161,10 +168,19 @@ class _AniStreamShellState extends State<AniStreamShell> {
   @override
   void initState() {
     super.initState();
+    _splashVisible = widget.showSplash;
     _loadAll();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkForUpdate(manual: false);
-    });
+    if (!widget.showSplash) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkForUpdate(manual: false);
+      });
+    }
+  }
+
+  void _onSplashFinished() {
+    if (!mounted) return;
+    setState(() => _splashVisible = false);
+    _checkForUpdate(manual: false);
   }
 
   @override
@@ -211,16 +227,16 @@ class _AniStreamShellState extends State<AniStreamShell> {
     }
   }
 
-  Future<void> _loadAll() async {
+  Future<void> _loadAll({bool forceRefresh = false}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final results = await Future.wait([
-        widget.supabase.fetchAnimeList(),
-        widget.supabase.fetchLikes(),
-        widget.supabase.fetchFanDubList(),
+        widget.supabase.fetchAnimeList(forceRefresh: forceRefresh),
+        widget.supabase.fetchLikes(forceRefresh: forceRefresh),
+        widget.supabase.fetchFanDubList(forceRefresh: forceRefresh),
         widget.supabase.loadWatchHistory(),
         widget.supabase.getSession(),
       ]);
@@ -236,6 +252,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
         _sessionNotifier.value = _session;
         _loading = false;
         _loadingFanDub = false;
+        _initialDataReady = true;
       });
     } catch (e) {
       if (!mounted) return;
@@ -243,6 +260,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
         _error = e.toString();
         _loading = false;
         _loadingFanDub = false;
+        _initialDataReady = true;
       });
     }
   }
@@ -476,7 +494,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           watchHistory: _watchHistory,
                           loading: _loading,
                           error: _error,
-                          onRefresh: _loadAll,
+                          onRefresh: () => _loadAll(forceRefresh: true),
                           onOpenAnime: (a) => _openAnime(a),
                           onToggleLike: (a) {
                             _toggleLike(a).catchError((Object e) {
@@ -499,7 +517,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           likeCounts: _likeCounts,
                           likedIds: _likedIds,
                           loading: _loading,
-                          onRefresh: _loadAll,
+                          onRefresh: () => _loadAll(forceRefresh: true),
                           onOpenAnime: (a) => _openAnime(a),
                           badgeBuilder: (_) => 'ONGOING',
                         ),
@@ -512,7 +530,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           likeCounts: _likeCounts,
                           likedIds: _likedIds,
                           loading: _loading,
-                          onRefresh: _loadAll,
+                          onRefresh: () => _loadAll(forceRefresh: true),
                           onOpenAnime: (a) => _openAnime(a),
                         ),
                         CatalogScreen(
@@ -524,14 +542,14 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           likeCounts: _likeCounts,
                           likedIds: _likedIds,
                           loading: _loading,
-                          onRefresh: _loadAll,
+                          onRefresh: () => _loadAll(forceRefresh: true),
                           onOpenAnime: (a) => _openAnime(a),
                           badgeBuilder: (_) => 'MOVIE',
                         ),
                         FanDubScreen(
                           items: _fanDubList,
                           loading: _loadingFanDub,
-                          onRefresh: _loadAll,
+                          onRefresh: () => _loadAll(forceRefresh: true),
                           onOpenFanDub: (fd) =>
                               _openAnime(fd.toAnimeItem(), isFanDub: true),
                         ),
@@ -560,6 +578,15 @@ class _AniStreamShellState extends State<AniStreamShell> {
                   ),
                 ),
               ),
+
+              if (_splashVisible)
+                Positioned.fill(
+                  child: StartupSplashOverlay(
+                    dataReady: _initialDataReady,
+                    usedCache: widget.supabase.lastLoadUsedCache,
+                    onFinished: _onSplashFinished,
+                  ),
+                ),
             ],
           ),
         ),

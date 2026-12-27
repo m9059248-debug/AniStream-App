@@ -4,6 +4,7 @@ import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
+import 'package:anistream_app/widgets/startup_splash.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +21,7 @@ void main() {
   });
 
   testWidgets('Renders AniStream floating glass dock matching website', (tester) async {
-    await tester.pumpWidget(const AniStreamApp());
+    await tester.pumpWidget(const AniStreamApp(showSplash: false));
     await tester.pump();
 
     expect(find.byType(FloatingGlassDock), findsOneWidget);
@@ -214,7 +215,7 @@ void main() {
   });
 
   testWidgets('Profile screen shows Porcelain auth UI, support email, and removes Abyss/Google', (tester) async {
-    await tester.pumpWidget(const AniStreamApp());
+    await tester.pumpWidget(const AniStreamApp(showSplash: false));
     await tester.pump();
     await tester.tap(find.byIcon(Icons.person_rounded));
     await tester.pumpAndSettle();
@@ -306,5 +307,25 @@ void main() {
     );
     final listView = tester.widget<ListView>(find.byType(ListView));
     expect(listView.scrollDirection, Axis.horizontal);
+  });
+
+  testWidgets('StartupSplashOverlay shows countdown and Security Check and finishes', (tester) async {
+    bool finished = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StartupSplashOverlay(
+          dataReady: true,
+          usedCache: true,
+          countdownSeconds: 5,
+          onFinished: () => finished = true,
+        ),
+      ),
+    );
+    expect(find.text('Security Check'), findsOneWidget);
+    expect(find.text('5s'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(finished, isTrue);
   });
 }

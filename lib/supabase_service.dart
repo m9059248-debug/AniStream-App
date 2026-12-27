@@ -28,9 +28,24 @@ class SupabaseService {
   static const String _voterKey = 'anistream_voter_id';
   static const String _localHistoryKey = 'anistream_local_history';
   static const String _themeKey = 'anistream_theme_mode';
+  static const String _animeCacheKey = 'anistream_cache_anime_v1';
+  static const String _fanDubCacheKey = 'anistream_cache_fandub_v1';
+  static const String _likesCacheKey = 'anistream_cache_likes_v1';
+
+  static const int _animeCacheTtlMs = 10 * 60 * 1000; // 10 min
+  static const int _fanDubCacheTtlMs = 15 * 60 * 1000; // 15 min
+  static const int _likesCacheTtlMs = 3 * 60 * 1000; // 3 min
+  static const int _episodeCacheTtlMs = 5 * 60 * 1000; // 5 min
+  static const int _extraCacheTtlMs = 30 * 60 * 1000; // 30 min
 
   final http.Client _client;
   final Map<String, String> _signedUrlCache = {};
+  final Map<String, _CachedEntry<List<EpisodeGroup>>> _episodeCache = {};
+  final Map<String, _CachedEntry<AnimeExtraInfo?>> _extraInfoCache = {};
+  Future<List<AnimeItem>>? _animeInFlight;
+  Future<List<FanDubAnime>>? _fanDubInFlight;
+  Future<LikeSnapshot>? _likesInFlight;
+  bool lastLoadUsedCache = false;
   AuthSession? _session;
   String? _voterId;
 
@@ -496,51 +511,293 @@ class SupabaseService {
     return updated;
   }
 
+  // ---------- RESILIENT HTTP & CACHE HELPERS ----------
+
+  Future<http.Response> _getWithRetry(
+    Uri uri, {
+    Map<String, String>? headers,
+    int maxRetries = 2,
+  }) async {
+    final rnd = Random();
+    http.Response? lastRes;
+    Object? lastErr;
+    for (int attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        final res = await _client
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 12));
+        final retryable = res.statusCode == 429 ||
+            res.statusCode == 502 ||
+            res.statusCode == 503 ||
+            res.statusCode == 504;
+        if (!retryable || attempt == maxRetries) return res;
+        lastRes = res;
+      } catch (e) {
+        if (attempt == maxRetries) rethrow;
+        lastErr = e;
+      }
+      final baseDelay = 350 * (1 << attempt);
+      final jitter = rnd.nextInt(450);
+      await Future<void>.delayed(Duration(milliseconds: baseDelay + jitter));
+    }
+    if (lastRes != null) return lastRes;
+    throw lastErr ?? const AniStreamException('Network request failed');
+  }
+
+  Future<String?> _readCacheRaw(String key, int ttlMs, {bool allowStale = false}) async {
+    final raw = await NativeBridge.readPref(key);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final ts = (decoded['ts'] as num?)?.toInt() ?? 0;
+        final payload = decoded['data'] as String?;
+        if (payload == null) return null;
+        final age = DateTime.now().millisecondsSinceEpoch - ts;
+        if (allowStale || age <= ttlMs) return payload;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _writeCacheRaw(String key, String data) async {
+    try {
+      await NativeBridge.writePref(
+        key,
+        jsonEncode({
+          'ts': DateTime.now().millisecondsSinceEpoch,
+          'data': data,
+        }),
+      );
+    } catch (_) {}
+  }
+
   // ---------- CATALOG ----------
 
-  Future<List<AnimeItem>> fetchAnimeList() async {
-    final uri = Uri.parse('$_base/rest/v1/anime').replace(
-      queryParameters: {
-        'select':
-            'anime_id,title,thumbnail_url,banner_url,description,genre,season,language,status,created_at',
-        'order': 'created_at.desc',
-        'limit': '500',
-      },
-    );
-    final res = await _client.get(uri, headers: _headers());
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Anime list load nahi hui'));
+  Future<List<AnimeItem>> fetchAnimeList({bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final cached = await _readCacheRaw(_animeCacheKey, _animeCacheTtlMs);
+      if (cached != null) {
+        try {
+          final list = (jsonDecode(cached) as List)
+              .whereType<Map<String, dynamic>>()
+              .map(AnimeItem.fromJson)
+              .where((a) => a.animeId.isNotEmpty)
+              .toList();
+          if (list.isNotEmpty) {
+            lastLoadUsedCache = true;
+            return list;
+          }
+        } catch (_) {}
+      }
     }
-    final data = jsonDecode(res.body);
-    if (data is! List) return const [];
-    return data
-        .whereType<Map<String, dynamic>>()
-        .map(AnimeItem.fromJson)
-        .where((a) => a.animeId.isNotEmpty)
-        .toList();
+    if (_animeInFlight != null) return _animeInFlight!;
+
+    final future = () async {
+      final uri = Uri.parse('$_base/rest/v1/anime').replace(
+        queryParameters: {
+          'select':
+              'anime_id,title,thumbnail_url,banner_url,description,genre,season,language,status,created_at',
+          'order': 'created_at.desc',
+          'limit': '500',
+        },
+      );
+      try {
+        final res = await _getWithRetry(uri, headers: _headers());
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          throw AniStreamException(_err(res, 'Anime list load nahi hui'));
+        }
+        final data = jsonDecode(res.body);
+        if (data is! List) return const <AnimeItem>[];
+        final list = data
+            .whereType<Map<String, dynamic>>()
+            .map(AnimeItem.fromJson)
+            .where((a) => a.animeId.isNotEmpty)
+            .toList();
+        lastLoadUsedCache = false;
+        await _writeCacheRaw(
+          _animeCacheKey,
+          jsonEncode(list.map((e) => e.toJson()).toList()),
+        );
+        return list;
+      } catch (e) {
+        // Fallback to stale cache during traffic spikes / offline blips
+        final stale = await _readCacheRaw(
+          _animeCacheKey,
+          _animeCacheTtlMs,
+          allowStale: true,
+        );
+        if (stale != null) {
+          try {
+            final list = (jsonDecode(stale) as List)
+                .whereType<Map<String, dynamic>>()
+                .map(AnimeItem.fromJson)
+                .where((a) => a.animeId.isNotEmpty)
+                .toList();
+            if (list.isNotEmpty) {
+              lastLoadUsedCache = true;
+              return list;
+            }
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    }();
+
+    _animeInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _animeInFlight = null;
+    }
   }
 
-  Future<List<FanDubAnime>> fetchFanDubList() async {
-    final uri = Uri.parse('$_base/rest/v1/fan_dub_anime').replace(
-      queryParameters: {
-        'select': 'id,title,slug,thumbnail_url,banner_url,description,is_published,created_at',
-        'is_published': 'eq.true',
-        'order': 'created_at.desc',
-      },
-    );
-    final res = await _client.get(uri, headers: _headers());
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Fan Dub list load nahi hui'));
+  Future<List<FanDubAnime>> fetchFanDubList({bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final cached = await _readCacheRaw(_fanDubCacheKey, _fanDubCacheTtlMs);
+      if (cached != null) {
+        try {
+          final list = (jsonDecode(cached) as List)
+              .whereType<Map<String, dynamic>>()
+              .map(FanDubAnime.fromJson)
+              .toList();
+          return list;
+        } catch (_) {}
+      }
     }
-    final data = jsonDecode(res.body);
-    if (data is! List) return const [];
-    return data
-        .whereType<Map<String, dynamic>>()
-        .map(FanDubAnime.fromJson)
-        .toList();
+    if (_fanDubInFlight != null) return _fanDubInFlight!;
+
+    final future = () async {
+      final uri = Uri.parse('$_base/rest/v1/fan_dub_anime').replace(
+        queryParameters: {
+          'select': 'id,title,slug,thumbnail_url,banner_url,description,is_published,created_at',
+          'is_published': 'eq.true',
+          'order': 'created_at.desc',
+        },
+      );
+      try {
+        final res = await _getWithRetry(uri, headers: _headers());
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          throw AniStreamException(_err(res, 'Fan Dub list load nahi hui'));
+        }
+        final data = jsonDecode(res.body);
+        if (data is! List) return const <FanDubAnime>[];
+        final list = data
+            .whereType<Map<String, dynamic>>()
+            .map(FanDubAnime.fromJson)
+            .toList();
+        await _writeCacheRaw(
+          _fanDubCacheKey,
+          jsonEncode(list.map((e) => e.toJson()).toList()),
+        );
+        return list;
+      } catch (e) {
+        final stale = await _readCacheRaw(
+          _fanDubCacheKey,
+          _fanDubCacheTtlMs,
+          allowStale: true,
+        );
+        if (stale != null) {
+          try {
+            return (jsonDecode(stale) as List)
+                .whereType<Map<String, dynamic>>()
+                .map(FanDubAnime.fromJson)
+                .toList();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    }();
+
+    _fanDubInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _fanDubInFlight = null;
+    }
   }
 
-  Future<List<EpisodeGroup>> fetchEpisodesForAnime(AnimeItem anime) async {
+  /// Best-effort AniList GraphQL enrichment (zero load on Supabase, 30-min cache).
+  Future<AnimeExtraInfo?> fetchAnimeExtraInfo(String rawTitle) async {
+    final cleanTitle = rawTitle
+        .replaceAll(RegExp(r'\b(season|s)\s*\d+\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleanTitle.isEmpty) return null;
+    final key = cleanTitle.toLowerCase();
+    final cached = _extraInfoCache[key];
+    if (cached != null && !cached.isExpired(_extraCacheTtlMs)) {
+      return cached.value;
+    }
+
+    try {
+      const query = r'''
+        query ($search: String) {
+          Media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
+            averageScore
+            format
+            seasonYear
+            duration
+            episodes
+            source
+            title { native }
+            studios(isMain: true) { nodes { name } }
+          }
+        }
+      ''';
+      final res = await _client
+          .post(
+            Uri.parse('https://graphql.anilist.co'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'query': query,
+              'variables': {'search': cleanTitle},
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        _extraInfoCache[key] = _CachedEntry(null);
+        return null;
+      }
+      final media = (jsonDecode(res.body) as Map<String, dynamic>?)?['data']
+          as Map<String, dynamic>?;
+      final m = media?['Media'] as Map<String, dynamic>?;
+      if (m == null) {
+        _extraInfoCache[key] = _CachedEntry(null);
+        return null;
+      }
+      final studioNodes = (m['studios']?['nodes'] as List?) ?? const [];
+      final studioName = studioNodes.isNotEmpty
+          ? (studioNodes.first['name'] ?? '').toString().trim()
+          : '';
+      final info = AnimeExtraInfo(
+        score: (m['averageScore'] as num?)?.toInt(),
+        format: (m['format'] ?? '').toString().replaceAll('_', ' ').trim(),
+        studio: studioName,
+        year: (m['seasonYear'] as num?)?.toInt(),
+        durationMinutes: (m['duration'] as num?)?.toInt(),
+        totalEpisodes: (m['episodes'] as num?)?.toInt(),
+        source: (m['source'] ?? '').toString().replaceAll('_', ' ').trim(),
+        nativeTitle: (m['title']?['native'] ?? '').toString().trim(),
+      );
+      _extraInfoCache[key] = _CachedEntry(info.hasAnyData ? info : null);
+      return info.hasAnyData ? info : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<EpisodeGroup>> fetchEpisodesForAnime(
+    AnimeItem anime, {
+    bool forceRefresh = false,
+  }) async {
+    final cacheKey = 'an:${anime.animeId}';
+    if (!forceRefresh) {
+      final cached = _episodeCache[cacheKey];
+      if (cached != null && !cached.isExpired(_episodeCacheTtlMs)) {
+        return cached.value;
+      }
+    }
     final results = await Future.wait([
       _safeGet('episodes', {
         'select': 'episode_number,episode_title,video_url',
@@ -562,11 +819,13 @@ class SupabaseService {
       }),
     ]);
 
-    return mergeEpisodeRows(
+    final merged = mergeEpisodeRows(
       episodesRows: results[0],
       langRows: results[1],
       linkRows: results[2],
     );
+    _episodeCache[cacheKey] = _CachedEntry(merged);
+    return merged;
   }
 
   /// Merges rows from `language_episodes`, `episode_links`, and `episodes`
@@ -728,7 +987,17 @@ class SupabaseService {
         lower.contains('onjrnm.vip');
   }
 
-  Future<List<EpisodeGroup>> fetchFanDubEpisodes(String fanDubAnimeId) async {
+  Future<List<EpisodeGroup>> fetchFanDubEpisodes(
+    String fanDubAnimeId, {
+    bool forceRefresh = false,
+  }) async {
+    final cacheKey = 'fd:$fanDubAnimeId';
+    if (!forceRefresh) {
+      final cached = _episodeCache[cacheKey];
+      if (cached != null && !cached.isExpired(_episodeCacheTtlMs)) {
+        return cached.value;
+      }
+    }
     final rows = await _safeGet('fan_dub_episodes', {
       'select': 'episode_number,episode_title,stream_url,download_url',
       'anime_id': 'eq.$fanDubAnimeId',
@@ -758,6 +1027,7 @@ class SupabaseService {
     }
     final list = map.values.toList()
       ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+    _episodeCache[cacheKey] = _CachedEntry(list);
     return list;
   }
 
@@ -769,7 +1039,7 @@ class SupabaseService {
       final uri = Uri.parse('$_base/rest/v1/$table').replace(
         queryParameters: params,
       );
-      final res = await _client.get(uri, headers: _headers());
+      final res = await _getWithRetry(uri, headers: _headers());
       if (res.statusCode < 200 || res.statusCode >= 300) return const [];
       final decoded = jsonDecode(res.body);
       if (decoded is List) {
@@ -788,34 +1058,96 @@ class SupabaseService {
 
   // ---------- LIKES ----------
 
-  Future<LikeSnapshot> fetchLikes() async {
+  Future<LikeSnapshot> fetchLikes({bool forceRefresh = false}) async {
     final voter = await getVoterId();
-    final counts = <String, int>{};
-    final liked = <String>{};
-    int offset = 0;
-    const pageSize = 1000;
-    while (offset < 5000) {
-      final res = await _client.get(
-        Uri.parse('$_base/rest/v1/anime_likes').replace(
-          queryParameters: {'select': 'anime_id,voter_id'},
-        ),
-        headers: {
-          ..._headers(),
-          'Range': '$offset-${offset + pageSize - 1}',
-        },
-      );
-      if (res.statusCode < 200 || res.statusCode >= 300) break;
-      final data = jsonDecode(res.body);
-      if (data is! List || data.isEmpty) break;
-      for (final row in data.whereType<Map<String, dynamic>>()) {
-        final id = (row['anime_id'] ?? '').toString();
-        counts[id] = (counts[id] ?? 0) + 1;
-        if (row['voter_id'] == voter) liked.add(id);
+    if (!forceRefresh) {
+      final cached = await _readCacheRaw(_likesCacheKey, _likesCacheTtlMs);
+      if (cached != null) {
+        try {
+          final d = jsonDecode(cached) as Map<String, dynamic>;
+          final rawCounts = d['counts'] as Map<String, dynamic>? ?? const {};
+          final rawLiked = (d['liked'] as List?) ?? const [];
+          final cachedVoter = d['voter'] as String? ?? '';
+          if (cachedVoter == voter) {
+            return LikeSnapshot(
+              counts: rawCounts.map((k, v) => MapEntry(k, (v as num).toInt())),
+              likedIds: rawLiked.map((e) => e.toString()).toSet(),
+            );
+          }
+        } catch (_) {}
       }
-      if (data.length < pageSize) break;
-      offset += pageSize;
     }
-    return LikeSnapshot(counts: counts, likedIds: liked);
+    if (_likesInFlight != null) return _likesInFlight!;
+
+    final future = () async {
+      final counts = <String, int>{};
+      final liked = <String>{};
+      int offset = 0;
+      const pageSize = 1000;
+      bool fetchedAny = false;
+      while (offset < 5000) {
+        try {
+          final res = await _getWithRetry(
+            Uri.parse('$_base/rest/v1/anime_likes').replace(
+              queryParameters: {'select': 'anime_id,voter_id'},
+            ),
+            headers: {
+              ..._headers(),
+              'Range': '$offset-${offset + pageSize - 1}',
+            },
+          );
+          if (res.statusCode < 200 || res.statusCode >= 300) break;
+          final data = jsonDecode(res.body);
+          if (data is! List || data.isEmpty) break;
+          fetchedAny = true;
+          for (final row in data.whereType<Map<String, dynamic>>()) {
+            final id = (row['anime_id'] ?? '').toString();
+            counts[id] = (counts[id] ?? 0) + 1;
+            if (row['voter_id'] == voter) liked.add(id);
+          }
+          if (data.length < pageSize) break;
+          offset += pageSize;
+        } catch (_) {
+          break;
+        }
+      }
+      if (fetchedAny) {
+        await _writeCacheRaw(
+          _likesCacheKey,
+          jsonEncode({
+            'voter': voter,
+            'counts': counts,
+            'liked': liked.toList(),
+          }),
+        );
+        return LikeSnapshot(counts: counts, likedIds: liked);
+      }
+      // Fallback to stale cache on spike/offline
+      final stale = await _readCacheRaw(
+        _likesCacheKey,
+        _likesCacheTtlMs,
+        allowStale: true,
+      );
+      if (stale != null) {
+        try {
+          final d = jsonDecode(stale) as Map<String, dynamic>;
+          final rawCounts = d['counts'] as Map<String, dynamic>? ?? const {};
+          final rawLiked = (d['liked'] as List?) ?? const [];
+          return LikeSnapshot(
+            counts: rawCounts.map((k, v) => MapEntry(k, (v as num).toInt())),
+            likedIds: rawLiked.map((e) => e.toString()).toSet(),
+          );
+        } catch (_) {}
+      }
+      return LikeSnapshot(counts: counts, likedIds: liked);
+    }();
+
+    _likesInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _likesInFlight = null;
+    }
   }
 
   Future<bool> toggleLike(String animeId, bool currentlyLiked) async {
@@ -1047,4 +1379,13 @@ class _EpBuilder {
         title: title,
         sources: sources,
       );
+}
+
+class _CachedEntry<T> {
+  _CachedEntry(this.value) : createdAtMs = DateTime.now().millisecondsSinceEpoch;
+  final T value;
+  final int createdAtMs;
+
+  bool isExpired(int ttlMs) =>
+      DateTime.now().millisecondsSinceEpoch - createdAtMs > ttlMs;
 }

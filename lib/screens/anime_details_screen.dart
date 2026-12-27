@@ -44,10 +44,9 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
   List<CommentItem> _comments = const [];
   bool _loadingEpisodes = true;
   bool _loadingComments = true;
-  bool _expandedDesc = false;
+  AnimeExtraInfo? _extraInfo;
   late bool _liked;
   late int _likeCount;
-  int _selectedSeason = 1;
 
   final TextEditingController _commentCtrl = TextEditingController();
   final TextEditingController _replyCtrl = TextEditingController();
@@ -77,18 +76,21 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
           ? await widget.supabase.fetchFanDubEpisodes(widget.anime.animeId)
           : await widget.supabase.fetchEpisodesForAnime(widget.anime);
       if (mounted) {
-        final seasons = eps.map((e) => e.seasonNumber).toSet().toList()..sort();
         setState(() {
           _episodes = eps;
-          if (seasons.isNotEmpty && !seasons.contains(_selectedSeason)) {
-            _selectedSeason = seasons.first;
-          }
           _loadingEpisodes = false;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _loadingEpisodes = false);
     }
+
+    // Best-effort cached AniList overview enrichment (zero Supabase load)
+    widget.supabase.fetchAnimeExtraInfo(widget.anime.title).then((info) {
+      if (mounted && info != null) {
+        setState(() => _extraInfo = info);
+      }
+    });
 
     if (!widget.isFanDub) {
       try {
@@ -302,10 +304,11 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
     final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
     final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
 
-    final seasons = _episodes.map((e) => e.seasonNumber).toSet().toList()..sort();
-    final seasonEpisodes = seasons.length <= 1
-        ? _episodes
-        : _episodes.where((e) => e.seasonNumber == _selectedSeason).toList();
+    final displayLanguages = parseDisplayLanguages(
+      widget.anime.language,
+      _episodes.expand((e) => e.sources).map((s) => s.language),
+    );
+    final seasonCount = _episodes.map((e) => e.seasonNumber).toSet().length;
 
     return Scaffold(
       backgroundColor: bg,
@@ -470,225 +473,236 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
               ),
             ),
 
-            // Genres & Description
-            if (widget.anime.genres.isNotEmpty ||
-                widget.anime.description.trim().isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.anime.genres.isNotEmpty) ...[
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: widget.anime.genres
-                              .map((g) => _Pill(label: g))
-                              .toList(),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      if (widget.anime.description.trim().isNotEmpty)
-                        GestureDetector(
-                          onTap: () =>
-                              setState(() => _expandedDesc = !_expandedDesc),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.anime.description.trim(),
-                                maxLines: _expandedDesc ? null : 3,
-                                overflow: _expandedDesc
-                                    ? TextOverflow.visible
-                                    : TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: muted,
-                                  fontSize: 13.5,
-                                  height: 1.5,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _expandedDesc ? 'Show less' : 'Read more',
-                                style: const TextStyle(
-                                  color: Color(AppConfig.accent2),
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Episodes Header + Season tabs
+            // Synopsis / Storyline & Genres (always visible, website-style)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 3.5,
-                      height: 16,
-                      decoration: BoxDecoration(
-                        color: const Color(AppConfig.accent),
-                        borderRadius: BorderRadius.circular(99),
+                    if (widget.anime.genres.isNotEmpty) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: widget.anime.genres
+                            .map((g) => _Pill(label: g))
+                            .toList(),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Episodes (${_episodes.length})',
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                      const SizedBox(height: 12),
+                    ],
+                    if (widget.anime.description.trim().isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: card,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: line),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 3.5,
+                                  height: 15,
+                                  decoration: BoxDecoration(
+                                    color: const Color(AppConfig.accent),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Storyline / Synopsis',
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              widget.anime.description.trim(),
+                              style: TextStyle(
+                                color: muted,
+                                fontSize: 13.5,
+                                height: 1.55,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ),
 
-            if (seasons.length > 1)
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 36,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    itemCount: seasons.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final s = seasons[i];
-                      final active = s == _selectedSeason;
-                      return ChoiceChip(
-                        label: Text('Season $s'),
-                        selected: active,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() => _selectedSeason = s),
-                        selectedColor: const Color(AppConfig.accent),
-                        labelStyle: TextStyle(
-                          color: active ? Colors.white : muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        backgroundColor: surface,
-                        side: BorderSide(
-                          color: active ? const Color(AppConfig.accent) : line,
-                        ),
-                      );
-                    },
+            // Website-style Complete Anime Overview & Metrics (no bulky episode list here;
+            // tapping "Watch Episode" opens WatchScreen with full episode/server controls)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: line),
                   ),
-                ),
-              ),
-
-            if (_loadingEpisodes)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    child: CircularProgressIndicator(color: Color(AppConfig.accent)),
-                  ),
-                ),
-              )
-            else if (seasonEpisodes.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Text(
-                    'Abhi koi episode upload nahi hua hai.',
-                    style: TextStyle(color: muted, fontSize: 14),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
-                sliver: SliverList.separated(
-                  itemCount: seasonEpisodes.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) {
-                    final ep = seasonEpisodes[i];
-                    final fullIdx = _episodes.indexOf(ep);
-                    return Material(
-                      color: card,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => _openEpisode(fullIdx),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 11,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 3.5,
+                            height: 15,
+                            decoration: BoxDecoration(
+                              color: const Color(AppConfig.accent),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
                           ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: line),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Anime Overview & Details',
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 38,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: const Color(AppConfig.accent)
-                                      .withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${ep.episodeNumber}',
-                                  style: const TextStyle(
-                                    color: Color(AppConfig.accent2),
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      ep.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: textColor,
-                                        fontSize: 13.8,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${ep.sources.length} server${ep.sources.length > 1 ? 's' : ''}'
-                                      '${ep.primarySource.language.isNotEmpty ? ' · ${ep.primarySource.language}' : ''}',
-                                      style: TextStyle(
-                                        color: muted,
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(
-                                Icons.play_circle_fill_rounded,
-                                color: Color(AppConfig.accent),
-                                size: 30,
-                              ),
-                            ],
-                          ),
-                        ),
+                        ],
                       ),
-                    );
-                  },
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _OverviewTile(
+                            label: 'Format',
+                            value: _extraInfo?.format.isNotEmpty == true
+                                ? _extraInfo!.format
+                                : (widget.anime.isMovie ? 'Movie' : 'TV Series'),
+                            surface: surface,
+                            textColor: textColor,
+                            muted: muted,
+                            line: line,
+                          ),
+                          if (widget.anime.status.trim().isNotEmpty)
+                            _OverviewTile(
+                              label: 'Status',
+                              value: widget.anime.status.trim(),
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          _OverviewTile(
+                            label: 'Episodes',
+                            value: _loadingEpisodes
+                                ? 'Loading...'
+                                : (_episodes.isNotEmpty
+                                    ? '${_episodes.length}${seasonCount > 1 ? ' ($seasonCount Seasons)' : ''}'
+                                    : (_extraInfo?.totalEpisodes != null
+                                        ? '${_extraInfo!.totalEpisodes}'
+                                        : 'Coming Soon')),
+                            surface: surface,
+                            textColor: textColor,
+                            muted: muted,
+                            line: line,
+                          ),
+                          if (displayLanguages.isNotEmpty)
+                            _OverviewTile(
+                              label: 'Audio',
+                              value: displayLanguages.join(', '),
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (widget.anime.season.trim().isNotEmpty)
+                            _OverviewTile(
+                              label: 'Season',
+                              value: widget.anime.season.trim(),
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (_extraInfo?.score != null)
+                            _OverviewTile(
+                              label: 'Rating',
+                              value: '${_extraInfo!.score}%',
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (_extraInfo?.year != null)
+                            _OverviewTile(
+                              label: 'Release Year',
+                              value: '${_extraInfo!.year}',
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (_extraInfo?.durationMinutes != null)
+                            _OverviewTile(
+                              label: 'Duration',
+                              value: '${_extraInfo!.durationMinutes} min / ep',
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (_extraInfo?.studio.isNotEmpty == true)
+                            _OverviewTile(
+                              label: 'Studio',
+                              value: _extraInfo!.studio,
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (_extraInfo?.source.isNotEmpty == true)
+                            _OverviewTile(
+                              label: 'Source',
+                              value: _extraInfo!.source,
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (!widget.isFanDub)
+                            _OverviewTile(
+                              label: 'Likes',
+                              value: '$_likeCount',
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                          if (_extraInfo?.nativeTitle.isNotEmpty == true)
+                            _OverviewTile(
+                              label: 'Native Title',
+                              value: _extraInfo!.nativeTitle,
+                              surface: surface,
+                              textColor: textColor,
+                              muted: muted,
+                              line: line,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
+            ),
 
             // Comments section
             if (!widget.isFanDub) ...[
@@ -1304,6 +1318,61 @@ class _Pill extends StatelessWidget {
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+  }
+}
+
+class _OverviewTile extends StatelessWidget {
+  const _OverviewTile({
+    required this.label,
+    required this.value,
+    required this.surface,
+    required this.textColor,
+    required this.muted,
+    required this.line,
+  });
+
+  final String label;
+  final String value;
+  final Color surface;
+  final Color textColor;
+  final Color muted;
+  final Color line;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 102),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              color: muted,
+              fontSize: 9.8,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              color: textColor,
+              fontSize: 12.6,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
       ),
     );
   }
