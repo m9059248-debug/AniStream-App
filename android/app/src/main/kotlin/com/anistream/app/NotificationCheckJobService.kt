@@ -1,8 +1,8 @@
 package com.anistream.app
 
+import android.app.job.JobParameters
+import android.app.job.JobService
 import android.content.Context
-import androidx.work.Worker
-import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -11,16 +11,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * Lightweight background worker that runs every 15 minutes when online.
- * 100% free — polls Supabase REST endpoints & GitHub Releases directly with zero paid backend.
+ * Lightweight native Android JobService that checks for new anime, episodes,
+ * comment replies, and app updates every 15 minutes when online.
+ * Uses only built-in Android APIs — zero WorkManager/Room/Startup crash surface.
  */
-class NotificationCheckWorker(
-    context: Context,
-    params: WorkerParameters
-) : Worker(context, params) {
+class NotificationCheckJobService : JobService() {
 
     companion object {
         private const val SUPABASE_URL = "https://gmacsiymybvfcxydvkla.supabase.co"
@@ -28,7 +28,38 @@ class NotificationCheckWorker(
         private const val GITHUB_LATEST_URL =
             "https://api.github.com/repos/m9059248-debug/AniStream-App/releases/latest"
         private const val MAX_INBOX_ITEMS = 50
-        private val REPLY_REGEX = Regex("""^\[reply:([^:\]]+):@([^\]]+)\]\s*(.*)$""", RegexOption.DOT_MATCHES_ALL)
+        private val REPLY_REGEX =
+            Regex("""^\[reply:([^:\]]+):@([^\]]+)\]\s*(.*)$""", RegexOption.DOT_MATCHES_ALL)
+    }
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val cancelled = AtomicBoolean(false)
+
+    override fun onStartJob(params: JobParameters?): Boolean {
+        cancelled.set(false)
+        val appCtx = applicationContext
+        executor.execute {
+            try {
+                performCheck(appCtx)
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    jobFinished(params, false)
+                } catch (_: Throwable) {}
+            }
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters?): Boolean {
+        cancelled.set(true)
+        return true
+    }
+
+    override fun onDestroy() {
+        cancelled.set(true)
+        executor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun nowIso(): String {
@@ -38,6 +69,7 @@ class NotificationCheckWorker(
     }
 
     private fun httpGet(url: String, headers: Map<String, String>): String? {
+        if (cancelled.get()) return null
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -52,10 +84,12 @@ class NotificationCheckWorker(
             } else {
                 null
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         } finally {
-            conn?.disconnect()
+            try {
+                conn?.disconnect()
+            } catch (_: Throwable) {}
         }
     }
 
@@ -76,19 +110,18 @@ class NotificationCheckWorker(
         return arr
     }
 
-    override fun doWork(): Result {
-        val prefs = applicationContext.getSharedPreferences(
+    private fun performCheck(context: Context) {
+        val prefs = context.getSharedPreferences(
             AniNotificationHelper.PREFS_NAME,
             Context.MODE_PRIVATE
         )
 
         val settingsJson = try {
             JSONObject(prefs.getString(AniNotificationHelper.KEY_SETTINGS, "{}") ?: "{}")
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             JSONObject()
         }
-        val masterEnabled = settingsJson.optBoolean("enabled", true)
-        if (!masterEnabled) return Result.success()
+        if (!settingsJson.optBoolean("enabled", true)) return
 
         val wantNewAnime = settingsJson.optBoolean("newAnime", true)
         val wantNewEpisodes = settingsJson.optBoolean("newEpisodes", true)
@@ -97,7 +130,7 @@ class NotificationCheckWorker(
 
         val seenJson = try {
             JSONObject(prefs.getString(AniNotificationHelper.KEY_SEEN, "{}") ?: "{}")
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             JSONObject()
         }
         val isSeeded = seenJson.optBoolean("seeded", false)
@@ -111,7 +144,7 @@ class NotificationCheckWorker(
 
         val inboxArr = try {
             JSONArray(prefs.getString(AniNotificationHelper.KEY_INBOX, "[]") ?: "[]")
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             JSONArray()
         }
         val existingNotifIds = HashSet<String>()
@@ -148,7 +181,7 @@ class NotificationCheckWorker(
             }
             newItems.add(obj)
             AniNotificationHelper.showNotification(
-                context = applicationContext,
+                context = context,
                 id = abs(id.hashCode()),
                 type = type,
                 title = title,
@@ -158,7 +191,7 @@ class NotificationCheckWorker(
             )
         }
 
-        // 1. Check new Anime
+        // 1. New Anime
         val animeRaw = httpGet(
             "$SUPABASE_URL/rest/v1/anime?select=anime_id,title,created_at&order=created_at.desc&limit=10",
             supaHeaders
@@ -183,10 +216,10 @@ class NotificationCheckWorker(
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
-        // 2. Check new Fan Dub Anime
+        // 2. New Fan Dub Anime
         val fdAnimeRaw = httpGet(
             "$SUPABASE_URL/rest/v1/fan_dub_anime?select=id,title,created_at&is_published=eq.true&order=created_at.desc&limit=10",
             supaHeaders
@@ -212,10 +245,10 @@ class NotificationCheckWorker(
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
-        // 3. Check new Episodes (episodes + language_episodes)
+        // 3. New Episodes (episodes + language_episodes + fan_dub_episodes)
         val epRaw = httpGet(
             "$SUPABASE_URL/rest/v1/episodes?select=id,anime_id,anime_title,episode_number,created_at&order=created_at.desc&limit=15",
             supaHeaders
@@ -242,7 +275,7 @@ class NotificationCheckWorker(
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         val langEpRaw = httpGet(
@@ -275,7 +308,7 @@ class NotificationCheckWorker(
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         val fdEpRaw = httpGet(
@@ -303,10 +336,10 @@ class NotificationCheckWorker(
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
-        // 4. Check Comment Replies (only if signed in)
+        // 4. Comment Replies (only if signed in)
         val sessionRaw = prefs.getString(AniNotificationHelper.KEY_SESSION, null)
         if (!sessionRaw.isNullOrEmpty()) {
             try {
@@ -338,7 +371,6 @@ class NotificationCheckWorker(
                             val adminReply = o.optString("admin_reply", "").trim()
                             val adminAt = o.optString("admin_replied_at", "")
 
-                            // Threaded user reply to one of my comments
                             val match = REPLY_REGEX.find(text)
                             if (match != null && uid != myUserId) {
                                 val parentId = match.groupValues[1].trim()
@@ -358,7 +390,6 @@ class NotificationCheckWorker(
                                 }
                             }
 
-                            // Admin reply on one of my comments
                             if (uid == myUserId && adminReply.isNotEmpty()) {
                                 val adminKey = "${cid}_$adminAt"
                                 if (seenAdminReplies.add(adminKey) && isSeeded && wantReplies) {
@@ -374,10 +405,10 @@ class NotificationCheckWorker(
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
-        // 5. Check App Updates (GitHub Releases)
+        // 5. App Updates (GitHub Releases)
         val releaseRaw = httpGet(
             GITHUB_LATEST_URL,
             mapOf(
@@ -392,11 +423,11 @@ class NotificationCheckWorker(
                 if (tag.isNotEmpty()) {
                     @Suppress("DEPRECATION")
                     val installed = try {
-                        applicationContext.packageManager
-                            .getPackageInfo(applicationContext.packageName, 0)
-                            .versionName ?: "3.7.0"
-                    } catch (_: Exception) {
-                        "3.7.0"
+                        context.packageManager
+                            .getPackageInfo(context.packageName, 0)
+                            .versionName ?: "3.7.1"
+                    } catch (_: Throwable) {
+                        "3.7.1"
                     }
                     if (AniNotificationHelper.compareSemver(tag, installed) > 0) {
                         if (tag != lastUpdateTag) {
@@ -412,10 +443,9 @@ class NotificationCheckWorker(
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
-        // Persist updated seen snapshot
         val updatedSeen = JSONObject().apply {
             put("seeded", true)
             put("animeIds", setToJsonArray(seenAnime, 250))
@@ -428,7 +458,6 @@ class NotificationCheckWorker(
         }
 
         val editor = prefs.edit().putString(AniNotificationHelper.KEY_SEEN, updatedSeen.toString())
-
         if (newItems.isNotEmpty()) {
             val merged = JSONArray()
             newItems.forEach { merged.put(it) }
@@ -438,8 +467,6 @@ class NotificationCheckWorker(
             }
             editor.putString(AniNotificationHelper.KEY_INBOX, merged.toString())
         }
-
         editor.apply()
-        return Result.success()
     }
 }

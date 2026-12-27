@@ -19,10 +19,6 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -228,8 +224,8 @@ class MainActivity : FlutterActivity() {
                     try {
                         @Suppress("DEPRECATION")
                         val info = packageManager.getPackageInfo(packageName, 0)
-                        result.success(info.versionName ?: "3.7.0")
-                    } catch (_: Exception) {
+                        result.success(info.versionName ?: "3.7.1")
+                    } catch (_: Throwable) {
                         result.success(null)
                     }
                 }
@@ -237,59 +233,65 @@ class MainActivity : FlutterActivity() {
                     result.success(AniNotificationHelper.hasNotificationPermission(this))
                 }
                 "requestNotificationPermission" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val granted = ContextCompat.checkSelfPermission(
-                            this,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            result.success(true)
-                        } else if (pendingNotifPermResult != null) {
-                            result.success(false)
-                        } else {
-                            pendingNotifPermResult = result
-                            ActivityCompat.requestPermissions(
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val granted = ContextCompat.checkSelfPermission(
                                 this,
-                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                notifPermissionRequestCode
-                            )
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                result.success(true)
+                            } else if (pendingNotifPermResult != null) {
+                                result.success(false)
+                            } else {
+                                pendingNotifPermResult = result
+                                ActivityCompat.requestPermissions(
+                                    this,
+                                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                    notifPermissionRequestCode
+                                )
+                            }
+                        } else {
+                            result.success(AniNotificationHelper.hasNotificationPermission(this))
                         }
-                    } else {
-                        result.success(AniNotificationHelper.hasNotificationPermission(this))
+                    } catch (_: Throwable) {
+                        pendingNotifPermResult = null
+                        result.success(false)
                     }
                 }
                 "showLocalNotification" -> {
-                    val id = call.argument<Int>("id") ?: (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
-                    val type = call.argument<String>("type") ?: "new_anime"
-                    val title = call.argument<String>("title") ?: "AniStream"
-                    val body = call.argument<String>("body") ?: ""
-                    val animeId = call.argument<String>("animeId") ?: ""
-                    val isFanDub = call.argument<Boolean>("isFanDub") ?: false
-                    val shown = AniNotificationHelper.showNotification(
-                        context = this,
-                        id = id,
-                        type = type,
-                        title = title,
-                        body = body,
-                        animeId = animeId,
-                        isFanDub = isFanDub
-                    )
-                    result.success(shown)
+                    try {
+                        val id = call.argument<Int>("id") ?: (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
+                        val type = call.argument<String>("type") ?: "new_anime"
+                        val title = call.argument<String>("title") ?: "AniStream"
+                        val body = call.argument<String>("body") ?: ""
+                        val animeId = call.argument<String>("animeId") ?: ""
+                        val isFanDub = call.argument<Boolean>("isFanDub") ?: false
+                        val shown = AniNotificationHelper.showNotification(
+                            context = this,
+                            id = id,
+                            type = type,
+                            title = title,
+                            body = body,
+                            animeId = animeId,
+                            isFanDub = isFanDub
+                        )
+                        result.success(shown)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
                 }
                 "scheduleNotificationChecks" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: true
-                    AniNotificationHelper.schedulePeriodicChecks(this, enabled)
+                    try {
+                        val enabled = call.argument<Boolean>("enabled") ?: true
+                        AniNotificationHelper.schedulePeriodicChecks(this, enabled)
+                    } catch (_: Throwable) {}
                     result.success(null)
                 }
                 "runBackgroundCheckNow" -> {
-                    val req = OneTimeWorkRequestBuilder<NotificationCheckWorker>()
-                        .setConstraints(
-                            Constraints.Builder()
-                                .setRequiredNetworkType(NetworkType.CONNECTED)
-                                .build()
-                        )
-                        .build()
-                    WorkManager.getInstance(applicationContext).enqueue(req)
+                    try {
+                        AniNotificationHelper.runOneOffCheckNow(this)
+                    } catch (_: Throwable) {}
                     result.success(true)
                 }
                 "consumePendingNotification" -> {
