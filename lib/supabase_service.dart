@@ -1337,6 +1337,243 @@ class SupabaseService {
       } catch (_) {}
     }
   }
+
+  // ---------- OWNER ANALYTICS & LIVE REPORT ----------
+
+  Future<int> _fetchExactCount(String table, {String? token}) async {
+    try {
+      final uri = Uri.parse('$_base/rest/v1/$table').replace(
+        queryParameters: {'select': '*'},
+      );
+      final res = await _getWithRetry(
+        uri,
+        headers: {
+          ..._headers(token: token),
+          'Prefer': 'count=exact',
+          'Range': '0-0',
+        },
+        maxRetries: 1,
+      );
+      final cr = res.headers['content-range'] ?? res.headers['Content-Range'] ?? '';
+      final slash = cr.lastIndexOf('/');
+      if (slash != -1) {
+        final raw = cr.substring(slash + 1).trim();
+        final parsed = int.tryParse(raw);
+        if (parsed != null) return parsed;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  Future<({int total, String latestTag, int latestDownloads, List<({String tag, int downloads})> breakdown})>
+      _fetchReleaseDownloads() async {
+    try {
+      final uri = Uri.parse(
+        'https://api.github.com/repos/${AppConfig.githubRepo}/releases?per_page=30',
+      );
+      final res = await _client
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'AniStream-App',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return (
+          total: 0,
+          latestTag: '',
+          latestDownloads: 0,
+          breakdown: const <({String tag, int downloads})>[],
+        );
+      }
+      final list = jsonDecode(res.body);
+      if (list is! List) {
+        return (
+          total: 0,
+          latestTag: '',
+          latestDownloads: 0,
+          breakdown: const <({String tag, int downloads})>[],
+        );
+      }
+      int total = 0;
+      String latestTag = '';
+      int latestDl = 0;
+      final breakdown = <({String tag, int downloads})>[];
+      for (final rel in list.whereType<Map<String, dynamic>>()) {
+        final tag = (rel['tag_name'] ?? '').toString();
+        final assets = (rel['assets'] as List?) ?? const [];
+        int relDl = 0;
+        for (final a in assets.whereType<Map<String, dynamic>>()) {
+          final name = (a['name'] ?? '').toString().toLowerCase();
+          if (name.endsWith('.apk')) {
+            relDl += (a['download_count'] as num?)?.toInt() ?? 0;
+          }
+        }
+        if (latestTag.isEmpty && tag.isNotEmpty) {
+          latestTag = tag;
+          latestDl = relDl;
+        }
+        total += relDl;
+        if (tag.isNotEmpty) {
+          breakdown.add((tag: tag, downloads: relDl));
+        }
+      }
+      return (
+        total: total,
+        latestTag: latestTag,
+        latestDownloads: latestDl,
+        breakdown: breakdown,
+      );
+    } catch (_) {
+      return (
+        total: 0,
+        latestTag: '',
+        latestDownloads: 0,
+        breakdown: const <({String tag, int downloads})>[],
+      );
+    }
+  }
+
+  Future<OwnerReport> fetchOwnerReport() async {
+    final s = await getSession();
+    if (s == null || !s.isOwner) {
+      throw const AniStreamException('Owner report sirf owner account ke liye hai.');
+    }
+
+    final countsFuture = Future.wait<int>([
+      _fetchExactCount('anime', token: s.accessToken),
+      _fetchExactCount('episodes', token: s.accessToken),
+      _fetchExactCount('language_episodes', token: s.accessToken),
+      _fetchExactCount('episode_links', token: s.accessToken),
+      _fetchExactCount('fan_dub_anime', token: s.accessToken),
+      _fetchExactCount('fan_dub_episodes', token: s.accessToken),
+      _fetchExactCount('anime_likes', token: s.accessToken),
+      _fetchExactCount('anime_comments', token: s.accessToken),
+      _fetchExactCount('watch_history', token: s.accessToken),
+      _fetchExactCount('profiles', token: s.accessToken),
+    ]);
+
+    final dlFuture = _fetchReleaseDownloads();
+
+    final commentsFuture = _safeGet('anime_comments', {
+      'select': '*',
+      'order': 'created_at.desc',
+      'limit': '30',
+    });
+
+    final likesFuture = () async {
+      final counts = <String, int>{};
+      final voters = <String>{};
+      int offset = 0;
+      const pageSize = 1000;
+      while (offset < 5000) {
+        try {
+          final res = await _getWithRetry(
+            Uri.parse('$_base/rest/v1/anime_likes').replace(
+              queryParameters: {'select': 'anime_id,voter_id'},
+            ),
+            headers: {
+              ..._headers(token: s.accessToken),
+              'Range': '$offset-${offset + pageSize - 1}',
+            },
+            maxRetries: 1,
+          );
+          if (res.statusCode < 200 || res.statusCode >= 300) break;
+          final data = jsonDecode(res.body);
+          if (data is! List || data.isEmpty) break;
+          for (final r in data.whereType<Map<String, dynamic>>()) {
+            final aid = (r['anime_id'] ?? '').toString();
+            final vid = (r['voter_id'] ?? '').toString();
+            if (aid.isNotEmpty) counts[aid] = (counts[aid] ?? 0) + 1;
+            if (vid.isNotEmpty) voters.add(vid);
+          }
+          if (data.length < pageSize) break;
+          offset += pageSize;
+        } catch (_) {
+          break;
+        }
+      }
+      final top = counts.entries
+          .map((e) => (animeId: e.key, likes: e.value))
+          .toList()
+        ..sort((a, b) => b.likes.compareTo(a.likes));
+      return (uniqueVoters: voters.length, top: top.take(5).toList());
+    }();
+
+    final watchersFuture = () async {
+      final watchers = <String>{};
+      try {
+        final uri = Uri.parse('$_base/rest/v1/watch_history').replace(
+          queryParameters: {'select': 'user_id', 'limit': '2000'},
+        );
+        final res = await _getWithRetry(
+          uri,
+          headers: _headers(token: s.accessToken),
+          maxRetries: 1,
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body);
+          if (data is List) {
+            for (final r in data.whereType<Map<String, dynamic>>()) {
+              final uid = (r['user_id'] ?? '').toString();
+              if (uid.isNotEmpty) watchers.add(uid);
+            }
+          }
+        }
+      } catch (_) {}
+      return watchers.length;
+    }();
+
+    final results = await Future.wait<dynamic>([
+      countsFuture,
+      dlFuture,
+      commentsFuture,
+      likesFuture,
+      watchersFuture,
+    ]);
+
+    final counts = results[0] as List<int>;
+    final dl = results[1] as ({
+      int total,
+      String latestTag,
+      int latestDownloads,
+      List<({String tag, int downloads})> breakdown,
+    });
+    final commentRows = results[2] as List<Map<String, dynamic>>;
+    final likesStats = results[3] as ({
+      int uniqueVoters,
+      List<({String animeId, int likes})> top,
+    });
+    final uniqueWatchers = results[4] as int;
+
+    final comments = commentRows
+        .map((r) => CommentItem.fromJson(r, _base))
+        .toList();
+
+    return OwnerReport(
+      generatedAt: DateTime.now(),
+      totalDownloads: dl.total,
+      latestReleaseTag: dl.latestTag,
+      latestReleaseDownloads: dl.latestDownloads,
+      releaseBreakdown: dl.breakdown,
+      totalAnime: counts[0],
+      totalEpisodes: counts[1],
+      totalLangEpisodes: counts[2],
+      totalEpisodeLinks: counts[3],
+      totalFanDubAnime: counts[4],
+      totalFanDubEpisodes: counts[5],
+      totalLikes: counts[6],
+      uniqueLikers: likesStats.uniqueVoters,
+      totalComments: counts[7],
+      recentComments: comments,
+      totalEpisodeWatches: counts[8],
+      uniqueWatchers: uniqueWatchers,
+      totalRegisteredUsers: counts[9],
+      topLikedAnime: likesStats.top,
+    );
+  }
 }
 
 class _EpBuilder {

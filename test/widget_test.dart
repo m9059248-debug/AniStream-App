@@ -3,6 +3,7 @@ import 'package:anistream_app/models.dart';
 import 'package:anistream_app/supabase_service.dart';
 import 'package:anistream_app/update_service.dart';
 import 'package:anistream_app/widgets/glass_widgets.dart';
+import 'package:anistream_app/widgets/owner_dashboard.dart';
 import 'package:anistream_app/widgets/player_view.dart';
 import 'package:anistream_app/widgets/recommended_section.dart';
 import 'package:anistream_app/widgets/startup_splash.dart';
@@ -343,5 +344,78 @@ void main() {
     expect(track.label, 'Hindi · Stereo');
     expect(track.language, 'hin');
     expect(track.selected, isTrue);
+  });
+
+  test('AuthSession.isOwner matches only the configured owner email', () {
+    const owner = AuthSession(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      expiresAt: 9999999999,
+      userId: 'u1',
+      email: 'K99171561@gmail.com',
+      displayName: 'Mohit',
+    );
+    const fan = AuthSession(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      expiresAt: 9999999999,
+      userId: 'u2',
+      email: 'fan@example.com',
+      displayName: 'Fan',
+    );
+    expect(owner.isOwner, isTrue);
+    expect(fan.isOwner, isFalse);
+  });
+
+  testWidgets('OwnerDashboardCard renders live metrics and comments report', (tester) async {
+    final report = OwnerReport(
+      generatedAt: DateTime(2026, 12, 27, 8, 15),
+      totalDownloads: 28,
+      latestReleaseTag: 'v3.4.0',
+      latestReleaseDownloads: 4,
+      releaseBreakdown: const [(tag: 'v3.4.0', downloads: 4)],
+      totalAnime: 142,
+      totalEpisodes: 1555,
+      totalLangEpisodes: 291,
+      totalEpisodeLinks: 1719,
+      totalFanDubAnime: 2,
+      totalFanDubEpisodes: 26,
+      totalLikes: 1085,
+      uniqueLikers: 210,
+      totalComments: 2,
+      recentComments: const [
+        CommentItem(
+          id: '1',
+          animeId: 'naruto',
+          userName: 'Rohan',
+          commentText: 'Mast episode!',
+          createdAt: '2026-12-27T02:00:00Z',
+        ),
+      ],
+      totalEpisodeWatches: 0,
+      uniqueWatchers: 0,
+      totalRegisteredUsers: 0,
+      topLikedAnime: const [(animeId: 'naruto', likes: 120)],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: OwnerDashboardCard(
+              report: report,
+              loading: false,
+              error: null,
+              allAnime: const [],
+              onRefresh: () {},
+              onOpenAnime: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Owner App Report'), findsOneWidget);
+    expect(find.text('28'), findsOneWidget);
+    expect(find.text('1085'), findsOneWidget);
+    expect(find.text('Mast episode!'), findsOneWidget);
   });
 }

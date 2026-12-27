@@ -357,6 +357,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
               onToggleTheme: widget.onToggleTheme,
               onAuthChanged: _refreshAuth,
               onOpenAnime: (a) => _openAnime(a),
+              allAnime: _animeList,
               currentVersion: _currentVersion,
               availableUpdate: _availableUpdate,
               onCheckForUpdate: (ctx) =>

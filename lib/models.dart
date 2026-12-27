@@ -1,3 +1,5 @@
+import 'config.dart';
+
 /// Converts DiceBear SVG URLs to PNG so Flutter's native image decoder renders them,
 /// and rejects non-HTTP(S) schemes for safety.
 String normalizeAvatarDisplayUrl(String url) {
@@ -449,6 +451,9 @@ class AuthSession {
   bool get isExpiringSoon =>
       expiresAt <= (DateTime.now().millisecondsSinceEpoch ~/ 1000) + 60;
 
+  bool get isOwner =>
+      email.trim().toLowerCase() == AppConfig.ownerEmail.trim().toLowerCase();
+
   AuthSession copyWith({
     String? accessToken,
     String? refreshToken,
@@ -556,4 +561,49 @@ class AuthSession {
       joinedAt: joinedAt,
     );
   }
+}
+
+/// Real live app analytics aggregated from Supabase & GitHub Releases API.
+class OwnerReport {
+  const OwnerReport({
+    required this.generatedAt,
+    required this.totalDownloads,
+    required this.latestReleaseTag,
+    required this.latestReleaseDownloads,
+    required this.releaseBreakdown,
+    required this.totalAnime,
+    required this.totalEpisodes,
+    required this.totalLangEpisodes,
+    required this.totalEpisodeLinks,
+    required this.totalFanDubAnime,
+    required this.totalFanDubEpisodes,
+    required this.totalLikes,
+    required this.uniqueLikers,
+    required this.totalComments,
+    required this.recentComments,
+    required this.totalEpisodeWatches,
+    required this.uniqueWatchers,
+    required this.totalRegisteredUsers,
+    required this.topLikedAnime,
+  });
+
+  final DateTime generatedAt;
+  final int totalDownloads;
+  final String latestReleaseTag;
+  final int latestReleaseDownloads;
+  final List<({String tag, int downloads})> releaseBreakdown;
+  final int totalAnime;
+  final int totalEpisodes;
+  final int totalLangEpisodes;
+  final int totalEpisodeLinks;
+  final int totalFanDubAnime;
+  final int totalFanDubEpisodes;
+  final int totalLikes;
+  final int uniqueLikers;
+  final int totalComments;
+  final List<CommentItem> recentComments;
+  final int totalEpisodeWatches;
+  final int uniqueWatchers;
+  final int totalRegisteredUsers;
+  final List<({String animeId, int likes})> topLikedAnime;
 }

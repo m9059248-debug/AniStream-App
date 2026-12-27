@@ -7,6 +7,7 @@ import '../native_bridge.dart';
 import '../supabase_service.dart';
 import '../update_service.dart';
 import '../widgets/glass_widgets.dart';
+import '../widgets/owner_dashboard.dart';
 import '../widgets/porcelain_auth_card.dart';
 import '../widgets/update_dialog.dart';
 
@@ -83,6 +84,7 @@ class ProfileScreen extends StatefulWidget {
     required this.onToggleTheme,
     required this.onAuthChanged,
     required this.onOpenAnime,
+    this.allAnime = const [],
     this.currentVersion = AppConfig.appVersion,
     this.availableUpdate,
     this.onCheckForUpdate,
@@ -92,6 +94,7 @@ class ProfileScreen extends StatefulWidget {
   final AuthSession? session;
   final List<WatchHistoryItem> watchHistory;
   final List<AnimeItem> likedAnime;
+  final List<AnimeItem> allAnime;
   final bool isLightMode;
   final VoidCallback onToggleTheme;
   final VoidCallback onAuthChanged;
@@ -116,6 +119,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _resolvedAvatarUrl;
   String? _resolvedCoverUrl;
   String? _lastMediaSig;
+  OwnerReport? _ownerReport;
+  bool _loadingReport = false;
+  String? _reportError;
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
@@ -126,6 +132,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _resolveProfileMedia();
+    if (widget.session?.isOwner == true) {
+      _loadOwnerReport();
+    }
   }
 
   @override
@@ -137,6 +146,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
         : '${s.userId}|${s.avatarPath}|${s.avatarUrl}|${s.coverPath}|${s.coverUrl}';
     if (sig != _lastMediaSig) {
       _resolveProfileMedia();
+    }
+    if (s?.isOwner == true && oldWidget.session?.isOwner != true) {
+      _loadOwnerReport();
+    } else if (s?.isOwner != true && _ownerReport != null) {
+      _ownerReport = null;
+      _reportError = null;
+    }
+  }
+
+  Future<void> _loadOwnerReport() async {
+    if (widget.session?.isOwner != true) return;
+    setState(() {
+      _loadingReport = true;
+      _reportError = null;
+    });
+    try {
+      final report = await widget.supabase.fetchOwnerReport();
+      if (!mounted) return;
+      setState(() {
+        _ownerReport = report;
+        _loadingReport = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _reportError = e.toString();
+        _loadingReport = false;
+      });
     }
   }
 
@@ -1030,14 +1067,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
       children: [
         // Logged-in full profile OR Porcelain neumorphic login/signup card
-        if (widget.session != null)
+        if (widget.session != null) ...[
           _buildProfileCard(
             widget.session!,
             card: card,
             textColor: textColor,
             muted: muted,
             line: line,
-          )
+          ),
+          if (widget.session!.isOwner) ...[
+            const SizedBox(height: 14),
+            OwnerDashboardCard(
+              report: _ownerReport,
+              loading: _loadingReport,
+              error: _reportError,
+              allAnime: widget.allAnime,
+              onRefresh: _loadOwnerReport,
+              onOpenAnime: widget.onOpenAnime,
+            ),
+          ],
+        ]
         else
           PorcelainAuthCard(
             isSignup: _isSignup,
@@ -1558,14 +1607,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  s.displayName,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      s.displayName,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    if (s.isOwner)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFB703), Color(0xFFFF003C)],
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 12.5,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'OWNER',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Wrap(
