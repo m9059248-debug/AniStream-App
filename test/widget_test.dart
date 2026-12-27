@@ -1,3 +1,4 @@
+import 'package:anistream_app/download_service.dart';
 import 'package:anistream_app/main.dart';
 import 'package:anistream_app/models.dart';
 import 'package:anistream_app/supabase_service.dart';
@@ -417,5 +418,143 @@ void main() {
     expect(find.text('28'), findsOneWidget);
     expect(find.text('1085'), findsOneWidget);
     expect(find.text('Mast episode!'), findsOneWidget);
+    expect(find.text('Copy Owner RLS SQL'), findsOneWidget);
+  });
+
+  test('OwnerReport serializes and restores cached snapshot cleanly', () {
+    final original = OwnerReport(
+      generatedAt: DateTime(2026, 12, 27, 9, 30, 45),
+      totalDownloads: 32,
+      latestReleaseTag: 'v3.5.0',
+      latestReleaseDownloads: 2,
+      releaseBreakdown: const [
+        (tag: 'v3.5.0', downloads: 2),
+        (tag: 'v3.4.0', downloads: 2),
+      ],
+      totalAnime: 142,
+      totalEpisodes: 1555,
+      totalLangEpisodes: 291,
+      totalEpisodeLinks: 1719,
+      totalFanDubAnime: 2,
+      totalFanDubEpisodes: 26,
+      totalLikes: 1098,
+      uniqueLikers: 215,
+      totalComments: 3,
+      recentComments: const [],
+      totalEpisodeWatches: 0,
+      uniqueWatchers: 0,
+      totalRegisteredUsers: 0,
+      topLikedAnime: const [(animeId: 'naruto', likes: 130)],
+    );
+
+    final restored = OwnerReport.fromJson(
+      original.toJson(),
+      'https://example.supabase.co',
+      usedCache: true,
+    );
+    expect(restored, isNotNull);
+    expect(restored!.totalDownloads, 32);
+    expect(restored.latestReleaseTag, 'v3.5.0');
+    expect(restored.totalLikes, 1098);
+    expect(restored.totalComments, 3);
+    expect(restored.usedCache, isTrue);
+    expect(restored.downloadsStatus, 'cached');
+  });
+
+  test('DownloadedEpisode and DownloadService direct URL validation', () {
+    final ep = DownloadedEpisode.fromJson(const DownloadedEpisode(
+      id: 'naruto_s2_ep5',
+      animeId: 'naruto',
+      title: 'Naruto',
+      thumbnailUrl: '',
+      episodeNumber: 5,
+      seasonNumber: 2,
+      episodeTitle: 'Title',
+      language: 'Hindi',
+      quality: '720p',
+      fileName: 'naruto_s2_ep5.mkv',
+      filePath: '/data/user/0/com.anistream.app/files/private_downloads/naruto_s2_ep5.mkv',
+      sizeBytes: 52428800,
+      downloadedAt: '2026-12-27T06:00:00Z',
+    ).toJson());
+    expect(ep.seasonEpisodeLabel, 'S2 E5');
+    expect(ep.formattedSize, '50.0 MB');
+
+    expect(
+      DownloadService.isSupportedDirectUrl(
+        'https://tight-band-11f0.animemia533.workers.dev/ep1.mkv',
+      ),
+      isTrue,
+    );
+    expect(
+      DownloadService.isSupportedDirectUrl(
+        'https://player.abyssplayer.com/t1KWHu_Dz',
+      ),
+      isFalse,
+    );
+    expect(
+      DownloadService.isSupportedDirectUrl('https://cdn.example.com/playlist.m3u8'),
+      isFalse,
+    );
+  });
+
+  testWidgets('OwnerDashboardCard shows CACHED badge and rate-limit notice', (tester) async {
+    final report = OwnerReport(
+      generatedAt: DateTime(2026, 12, 27, 8, 15, 30),
+      totalDownloads: 32,
+      latestReleaseTag: 'v3.5.0',
+      latestReleaseDownloads: 2,
+      releaseBreakdown: const [],
+      totalAnime: 142,
+      totalEpisodes: 1555,
+      totalLangEpisodes: 291,
+      totalEpisodeLinks: 1719,
+      totalFanDubAnime: 2,
+      totalFanDubEpisodes: 26,
+      totalLikes: 1098,
+      uniqueLikers: 215,
+      totalComments: 3,
+      recentComments: const [],
+      totalEpisodeWatches: 0,
+      uniqueWatchers: 0,
+      totalRegisteredUsers: 0,
+      topLikedAnime: const [],
+      downloadsStatus: 'cached',
+      downloadsError: 'GitHub API rate limit reached on this network.',
+      usedCache: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: OwnerDashboardCard(
+              report: report,
+              loading: false,
+              error: null,
+              allAnime: const [],
+              onRefresh: () {},
+              onOpenAnime: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('CACHED'), findsOneWidget);
+    expect(find.textContaining('rate limit'), findsOneWidget);
+  });
+
+  testWidgets('ProfileScreen displays Private Downloads section', (tester) async {
+    await tester.pumpWidget(const AniStreamApp(showSplash: false));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.person_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Downloads (0)'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Downloads (0)'), findsOneWidget);
+    expect(find.textContaining('Private (app-only)'), findsOneWidget);
   });
 }

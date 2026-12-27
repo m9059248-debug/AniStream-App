@@ -318,7 +318,7 @@ class PorcelainAuthCard extends StatelessWidget {
           if (isSignup) ...[
             const SizedBox(height: 8),
             Text(
-              'Signup ke baad inbox/spam folder se email verify karke login karein.',
+              'After signing up, verify your email from your inbox or spam folder before signing in.',
               style: TextStyle(
                 color: p.muted.withValues(alpha: 0.9),
                 fontSize: 11.2,

@@ -24,6 +24,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -34,6 +35,7 @@ import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.Locale
 
 class AniPlayerViewFactory(
@@ -229,6 +231,17 @@ class AniPlayerView(
             lower.contains("herokuapp.com")
     }
 
+    private fun isAllowedPrivateFile(uri: Uri): Boolean {
+        val path = uri.path ?: return false
+        return try {
+            val root = File(context.filesDir, MainActivity.PRIVATE_DOWNLOADS_DIR).canonicalPath + File.separator
+            val target = File(path).canonicalFile
+            target.isFile && target.canonicalPath.startsWith(root)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun loadStream(rawInput: String) {
         val streamUrl = extractStreamUrl(rawInput)
         if (streamUrl.isEmpty()) return
@@ -236,22 +249,31 @@ class AniPlayerView(
             Uri.parse(streamUrl)
         } catch (_: Exception) {
             null
+        } ?: return
+        val scheme = parsed.scheme?.lowercase(Locale.ROOT) ?: ""
+
+        if (scheme == "file") {
+            if (!isAllowedPrivateFile(parsed)) return
+            activeUrl = streamUrl
+            allowedHost = ""
+            startExoPlayer(streamUrl, isLocalFile = true)
+            return
         }
-        val scheme = parsed?.scheme?.lowercase(Locale.ROOT) ?: ""
+
         if (scheme != "https" && scheme != "http") return
         activeUrl = streamUrl
-        allowedHost = parsed?.host?.lowercase(Locale.ROOT) ?: ""
+        allowedHost = parsed.host?.lowercase(Locale.ROOT) ?: ""
 
         if (isDirectVideoUrl(streamUrl)) {
-            startExoPlayer(streamUrl)
+            startExoPlayer(streamUrl, isLocalFile = false)
         } else {
             startWebView(streamUrl)
         }
     }
 
-    // ---------- NATIVE EXOPLAYER (MULTI-AUDIO MKV / MP4 / HLS / DASH) ----------
+    // ---------- NATIVE EXOPLAYER (MULTI-AUDIO MKV / MP4 / HLS / DASH / OFFLINE) ----------
 
-    private fun startExoPlayer(streamUrl: String) {
+    private fun startExoPlayer(streamUrl: String, isLocalFile: Boolean = false) {
         releaseWebView()
         releaseExoPlayer()
 
@@ -262,8 +284,10 @@ class AniPlayerView(
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
 
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+
         val player = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(streamUrl))
@@ -274,7 +298,7 @@ class AniPlayerView(
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        if (!fellBackToWebView) {
+                        if (!isLocalFile && !fellBackToWebView) {
                             fellBackToWebView = true
                             activity.runOnUiThread {
                                 startWebView(activeUrl)

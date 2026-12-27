@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../download_service.dart';
 import '../models.dart';
 import '../native_bridge.dart';
 import '../supabase_service.dart';
@@ -10,6 +11,8 @@ import '../widgets/glass_widgets.dart';
 import '../widgets/owner_dashboard.dart';
 import '../widgets/porcelain_auth_card.dart';
 import '../widgets/update_dialog.dart';
+import 'downloads_screen.dart';
+import 'offline_player_screen.dart';
 
 const List<({String name, String url})> _presetAvatars = [
   (
@@ -131,6 +134,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    DownloadService.instance.init(forceReconcile: true);
     _resolveProfileMedia();
     if (widget.session?.isOwner == true) {
       _loadOwnerReport();
@@ -149,31 +153,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     if (s?.isOwner == true && oldWidget.session?.isOwner != true) {
       _loadOwnerReport();
-    } else if (s?.isOwner != true && _ownerReport != null) {
-      _ownerReport = null;
-      _reportError = null;
+    } else if (s?.isOwner != true &&
+        (_ownerReport != null || _loadingReport || _reportError != null)) {
+      setState(() {
+        _ownerReport = null;
+        _reportError = null;
+        _loadingReport = false;
+      });
     }
   }
 
-  Future<void> _loadOwnerReport() async {
+  Future<void> _loadOwnerReport({bool manual = false}) async {
     if (widget.session?.isOwner != true) return;
+    if (_ownerReport == null) {
+      final cached = await widget.supabase.loadCachedOwnerReport();
+      if (!mounted || widget.session?.isOwner != true) return;
+      if (cached != null) {
+        setState(() => _ownerReport = cached);
+      }
+    }
     setState(() {
       _loadingReport = true;
       _reportError = null;
     });
     try {
       final report = await widget.supabase.fetchOwnerReport();
-      if (!mounted) return;
+      if (!mounted || widget.session?.isOwner != true) return;
       setState(() {
         _ownerReport = report;
         _loadingReport = false;
       });
+      if (manual) {
+        final hh = report.generatedAt.hour.toString().padLeft(2, '0');
+        final mm = report.generatedAt.minute.toString().padLeft(2, '0');
+        final ss = report.generatedAt.second.toString().padLeft(2, '0');
+        _showSnack(
+          report.downloadsStatus == 'live'
+              ? 'Report updated at $hh:$mm:$ss (Live)'
+              : 'Report refreshed at $hh:$mm:$ss (${report.downloadsStatus})',
+        );
+      }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || widget.session?.isOwner != true) return;
       setState(() {
         _reportError = e.toString();
         _loadingReport = false;
       });
+      if (manual) _showSnack(e.toString());
     }
   }
 
@@ -240,23 +266,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final confirmPass = _confirmPasswordCtrl.text;
 
     if (_isSignup && name.length < 2) {
-      _setMessage('Kripya apna nickname / naam daalein (kam se kam 2 letters).');
+      _setMessage('Please enter your nickname / name (at least 2 characters).');
       return;
     }
     if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
-      _setMessage('Valid email address daalein.');
+      _setMessage('Please enter a valid email address.');
       return;
     }
     if (_isSignup ? pass.length < 8 : pass.isEmpty) {
       _setMessage(
         _isSignup
-            ? 'Password kam se kam 8 characters ka hona chahiye.'
-            : 'Apna password daalein.',
+            ? 'Password must be at least 8 characters long.'
+            : 'Please enter your password.',
       );
       return;
     }
     if (_isSignup && pass != confirmPass) {
-      _setMessage('Password aur Confirm password same nahi hain.');
+      _setMessage('Password and Confirm password do not match.');
       return;
     }
 
@@ -279,7 +305,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           setState(() => _isSignup = false);
           _confirmPasswordCtrl.clear();
           _setMessage(
-            'Account ban gaya! Apna email (inbox/spam) verify karke phir login karein.',
+            'Account created! Verify your email (inbox/spam) and then sign in.',
             success: true,
             resend: true,
           );
@@ -287,7 +313,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         }
         _passwordCtrl.clear();
         _confirmPasswordCtrl.clear();
-        _setMessage('Account ban gaya aur login ho gaya!', success: true);
+        _setMessage('Account created and signed in!', success: true);
       } else {
         await widget.supabase.signIn(
           email,
@@ -301,7 +327,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final errText = e.toString();
       _setMessage(
         errText,
-        resend: errText.toLowerCase().contains('verify nahi hua'),
+        resend: errText.toLowerCase().contains('not verified'),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -311,14 +337,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _resendVerification() async {
     final email = _emailCtrl.text.trim();
     if (email.isEmpty || !email.contains('@')) {
-      _setMessage('Verification link bhejne ke liye pehle email daalein.');
+      _setMessage('Please enter your email first to resend the verification link.');
       return;
     }
     setState(() => _busy = true);
     try {
       await widget.supabase.resendVerificationEmail(email);
       _setMessage(
-        'Verification email dobara bhej diya gaya! Inbox/spam check karein.',
+        'Verification email sent again! Please check your inbox/spam folder.',
         success: true,
       );
     } catch (e) {
@@ -367,7 +393,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Apna registered email daalein. Hum password reset link bhej denge.',
+                  'Enter your registered email address and we will send you a password reset link.',
                   style: TextStyle(color: muted, fontSize: 12.5, height: 1.4),
                 ),
                 const SizedBox(height: 12),
@@ -407,7 +433,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           if (em.isEmpty || !em.contains('@')) {
                             setDialogState(() {
                               localOk = false;
-                              localMsg = 'Valid email address daalein.';
+                              localMsg = 'Please enter a valid email address.';
                             });
                             return;
                           }
@@ -420,7 +446,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             setDialogState(() {
                               localOk = true;
                               localMsg =
-                                  'Reset link bhej diya gaya! Apna inbox / spam folder check karein.';
+                                  'Reset link sent! Please check your inbox / spam folder.';
                             });
                           } catch (e) {
                             setDialogState(() {
@@ -454,7 +480,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await widget.supabase.uploadAvatarImage(image);
       widget.onAuthChanged();
       await _resolveProfileMedia();
-      _showSnack('Profile photo update ho gaya!');
+      _showSnack('Profile photo updated!');
     } catch (e) {
       _showSnack(e.toString());
     } finally {
@@ -475,7 +501,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       widget.onAuthChanged();
       await _resolveProfileMedia();
-      _showSnack('Avatar update ho gaya!');
+      _showSnack('Avatar updated!');
     } catch (e) {
       _showSnack(e.toString());
     } finally {
@@ -491,7 +517,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await widget.supabase.uploadCoverImage(image);
       widget.onAuthChanged();
       await _resolveProfileMedia();
-      _showSnack('Profile banner update ho gaya!');
+      _showSnack('Profile banner updated!');
     } catch (e) {
       _showSnack(e.toString());
     } finally {
@@ -512,7 +538,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       widget.onAuthChanged();
       await _resolveProfileMedia();
-      _showSnack('Banner theme update ho gaya!');
+      _showSnack('Banner theme updated!');
     } catch (e) {
       _showSnack(e.toString());
     } finally {
@@ -526,7 +552,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await widget.supabase.removeCover();
       widget.onAuthChanged();
       await _resolveProfileMedia();
-      _showSnack('Banner hata diya gaya.');
+      _showSnack('Banner removed.');
     } catch (e) {
       _showSnack(e.toString());
     } finally {
@@ -567,7 +593,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 12),
               GlassButton(
-                label: 'Gallery se Photo Upload karein',
+                label: 'Upload Photo from Gallery',
                 icon: Icons.photo_library_rounded,
                 primary: true,
                 expand: true,
@@ -579,7 +605,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 14),
               Text(
-                'Ya anime preset chunein:',
+                'Or pick an anime preset:',
                 style: TextStyle(
                   color: muted,
                   fontSize: 12.5,
@@ -679,7 +705,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 12),
               GlassButton(
-                label: 'Gallery se Banner Upload karein',
+                label: 'Upload Banner from Gallery',
                 icon: Icons.wallpaper_rounded,
                 primary: true,
                 expand: true,
@@ -832,7 +858,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 5),
                   _field(
                     nickCtrl,
-                    'Apna nickname likhein',
+                    'Enter your nickname',
                     fill,
                     textColor,
                     muted,
@@ -854,7 +880,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 5),
                   _field(
                     bioCtrl,
-                    'Apne favorite anime ke baare mein likhein...',
+                    'Write about your favorite anime...',
                     fill,
                     textColor,
                     muted,
@@ -978,7 +1004,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             if (nick.length < 2) {
                               setDialogState(() {
                                 errMsg =
-                                    'Nickname kam se kam 2 letters ka hona chahiye.';
+                                    'Nickname must be at least 2 characters long.';
                               });
                               return;
                             }
@@ -987,7 +1013,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     .hasMatch(uname)) {
                               setDialogState(() {
                                 errMsg =
-                                    'Username 3-24 characters ka ho (sirf letters, numbers, _).';
+                                    'Username must be 3-24 characters (letters, numbers, _ only).';
                               });
                               return;
                             }
@@ -1008,7 +1034,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 Navigator.of(dialogCtx).pop();
                               }
                               await _resolveProfileMedia();
-                              _showSnack('Profile save ho gaya!');
+                              _showSnack('Profile saved!');
                             } catch (e) {
                               setDialogState(() {
                                 errMsg = e.toString();
@@ -1082,7 +1108,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               loading: _loadingReport,
               error: _reportError,
               allAnime: widget.allAnime,
-              onRefresh: _loadOwnerReport,
+              onRefresh: () => _loadOwnerReport(manual: true),
               onOpenAnime: widget.onOpenAnime,
             ),
           ],
@@ -1115,6 +1141,159 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         const SizedBox(height: 16),
 
+        // Private In-App Downloads Section (hidden from Gallery/File Manager)
+        ListenableBuilder(
+          listenable: DownloadService.instance,
+          builder: (context, _) {
+            final svc = DownloadService.instance;
+            final active = svc.activeDownloads;
+            final saved = svc.downloads;
+            return Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const DownloadsScreen(),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.download_for_offline_rounded,
+                            color: Color(0xFF10B981),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Downloads (${saved.length})',
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                active.isNotEmpty
+                                    ? '${active.length} downloading · Private (app-only)'
+                                    : '${svc.formattedTotalSize} · Private (app-only)',
+                                style: TextStyle(color: muted, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          'View All',
+                          style: TextStyle(
+                            color: PorcelainPalette.of(context).accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: PorcelainPalette.of(context).accent,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (active.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ...active.take(2).map(
+                      (a) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${a.meta.title} · ${a.meta.seasonEpisodeLabel}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontSize: 12.2,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  a.progressLabel,
+                                  style: TextStyle(color: muted, fontSize: 10.6),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: a.progress,
+                                minHeight: 4,
+                                backgroundColor: line,
+                                color: const Color(AppConfig.accent),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (saved.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ...saved.take(3).map(
+                      (ep) => DownloadedEpisodeTile(
+                        episode: ep,
+                        cardColor: Color(
+                          isDark ? AppConfig.surface2Dark : AppConfig.bgLight,
+                        ),
+                        textColor: textColor,
+                        mutedColor: muted,
+                        lineColor: line,
+                        onPlay: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => OfflinePlayerScreen(episode: ep),
+                          ),
+                        ),
+                        onDelete: () => svc.deleteDownload(ep.id),
+                      ),
+                    ),
+                  ] else if (active.isEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'No offline episodes yet. Episodes you download stay hidden inside AniStream.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+
+        const SizedBox(height: 10),
+
         // Theme setting tile
         Material(
           color: card,
@@ -1133,7 +1312,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
-              'App theme switch karein',
+              'Switch app theme',
               style: TextStyle(color: muted, fontSize: 12),
             ),
             trailing: Switch(
@@ -1180,7 +1359,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 await Clipboard.setData(
                   const ClipboardData(text: AppConfig.supportEmail),
                 );
-                _showSnack('Support email copy ho gaya: ${AppConfig.supportEmail}');
+                _showSnack('Support email copied: ${AppConfig.supportEmail}');
               },
             ),
             onTap: () {
@@ -1272,7 +1451,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 8),
         if (widget.likedAnime.isEmpty)
           Text(
-            'Abhi koi anime like nahi kiya hai.',
+            'You have not liked any anime yet.',
             style: TextStyle(color: muted, fontSize: 13),
           )
         else
@@ -1339,7 +1518,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 8),
         if (widget.watchHistory.isEmpty)
           Text(
-            'Abhi koi episode dekha nahi gaya hai.',
+            'No episodes watched yet.',
             style: TextStyle(color: muted, fontSize: 13),
           )
         else
@@ -1681,7 +1860,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Text(
                   s.bio.isNotEmpty
                       ? s.bio
-                      : 'Apna bio add karne ke liye Edit Profile dabayein.',
+                      : 'Tap Edit Profile to add your bio.',
                   style: TextStyle(
                     color: s.bio.isNotEmpty ? textColor : muted,
                     fontSize: 13.2,

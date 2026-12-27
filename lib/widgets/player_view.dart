@@ -77,7 +77,7 @@ class AniPlayerView extends StatelessWidget {
         color: Colors.black,
         child: Center(
           child: Text(
-            'Video player Android par available hai.',
+            'Video player is available on Android.',
             style: TextStyle(color: Colors.white70),
           ),
         ),

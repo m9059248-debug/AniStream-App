@@ -23,10 +23,59 @@ class PickedImage {
   }
 }
 
+class NativeDownloadEvent {
+  const NativeDownloadEvent({
+    required this.id,
+    required this.status,
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.filePath,
+    this.error,
+  });
+
+  final String id;
+  final String status; // downloading | completed | failed | cancelled
+  final int receivedBytes;
+  final int totalBytes;
+  final String filePath;
+  final String? error;
+}
+
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel(
     'com.anistream.app/native',
   );
+
+  static bool _handlerInstalled = false;
+  static final List<void Function(NativeDownloadEvent event)> _downloadListeners =
+      [];
+
+  static void addDownloadListener(
+    void Function(NativeDownloadEvent event) listener,
+  ) {
+    if (!_handlerInstalled) {
+      _handlerInstalled = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'downloadProgress' && call.arguments is Map) {
+          final map = call.arguments as Map<dynamic, dynamic>;
+          final event = NativeDownloadEvent(
+            id: (map['id'] ?? '').toString(),
+            status: (map['status'] ?? '').toString(),
+            receivedBytes: (map['received'] as num?)?.toInt() ?? 0,
+            totalBytes: (map['total'] as num?)?.toInt() ?? -1,
+            filePath: (map['filePath'] ?? '').toString(),
+            error: map['error'] as String?,
+          );
+          for (final l in List.of(_downloadListeners)) {
+            l(event);
+          }
+        }
+      });
+    }
+    if (!_downloadListeners.contains(listener)) {
+      _downloadListeners.add(listener);
+    }
+  }
 
   static Future<PickedImage?> pickImage() async {
     final res = await _channel.invokeMapMethod<String, dynamic>('pickImage');
@@ -63,6 +112,7 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  /// Public DownloadManager used exclusively for app update APKs.
   static Future<String> downloadFile({
     required String url,
     required String fileName,
@@ -72,6 +122,55 @@ class NativeBridge {
       'fileName': fileName,
     });
     return res ?? 'enqueued';
+  }
+
+  /// Downloads an episode strictly inside AniStream's private internal storage.
+  static Future<String> downloadEpisodePrivate({
+    required String id,
+    required String url,
+    required String fileName,
+  }) async {
+    final path = await _channel.invokeMethod<String>('downloadEpisodePrivate', {
+      'id': id,
+      'url': url,
+      'fileName': fileName,
+    });
+    return path ?? '';
+  }
+
+  static Future<void> cancelPrivateDownload(String id) async {
+    try {
+      await _channel.invokeMethod<void>('cancelPrivateDownload', {'id': id});
+    } catch (_) {}
+  }
+
+  static Future<bool> deletePrivateFile(String filePath) async {
+    try {
+      final res = await _channel.invokeMethod<bool>('deletePrivateFile', {
+        'filePath': filePath,
+      });
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, int>> listPrivateFiles() async {
+    try {
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>(
+        'listPrivateFiles',
+      );
+      if (raw == null) return const {};
+      final out = <String, int>{};
+      raw.forEach((k, v) {
+        if (k is String && v is num) {
+          out[k] = v.toInt();
+        }
+      });
+      return out;
+    } catch (_) {
+      return const {};
+    }
   }
 
   static Future<void> openUrl(String url) async {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../download_service.dart';
 import '../models.dart';
 import '../native_bridge.dart';
 import '../supabase_service.dart';
@@ -8,6 +9,8 @@ import '../widgets/glass_widgets.dart';
 import '../widgets/player_view.dart';
 import '../widgets/recommended_section.dart';
 import 'anime_details_screen.dart';
+import 'downloads_screen.dart';
+import 'offline_player_screen.dart';
 
 class WatchScreen extends StatefulWidget {
   const WatchScreen({
@@ -56,15 +59,28 @@ class _WatchScreenState extends State<WatchScreen> {
   void initState() {
     super.initState();
     _episodeIndex = widget.initialIndex.clamp(0, widget.episodes.length - 1);
+    DownloadService.instance.init();
+    DownloadService.instance.addFeedbackListener(_onDownloadFeedback);
     _recordHistory();
   }
 
   @override
   void dispose() {
+    DownloadService.instance.removeFeedbackListener(_onDownloadFeedback);
     if (_isFullscreen) {
       NativeBridge.setFullscreenMode(false);
     }
     super.dispose();
+  }
+
+  void _onDownloadFeedback(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? const Color(0xFFB91C1C) : null,
+      ),
+    );
   }
 
   Future<void> _recordHistory() async {
@@ -126,23 +142,95 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   Future<void> _downloadCurrent() async {
-    final dlUrl = _currentSource.downloadUrl.isNotEmpty
-        ? _currentSource.downloadUrl
-        : _currentSource.streamUrl;
-    if (dlUrl.isEmpty) return;
-    final cleanTitle = widget.anime.title.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    try {
-      await NativeBridge.downloadFile(
-        url: dlUrl,
-        fileName: '${cleanTitle}_EP${_currentEpisode.episodeNumber}.mp4',
+    final service = DownloadService.instance;
+    final existing = service.findForEpisode(
+      animeId: widget.anime.animeId,
+      seasonNumber: _currentEpisode.seasonNumber,
+      episodeNumber: _currentEpisode.episodeNumber,
+    );
+    if (existing != null) {
+      await showModalBottomSheet<void>(
+        context: context,
+        builder: (sheetCtx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: Color(AppConfig.accent),
+                ),
+                title: const Text('Play Offline'),
+                subtitle: Text('${existing.seasonEpisodeLabel} · ${existing.formattedSize}'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => OfflinePlayerScreen(episode: existing),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.download_done_rounded),
+                title: const Text('Open Downloads'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Color(AppConfig.accent2),
+                ),
+                title: const Text(
+                  'Delete Private Download',
+                  style: TextStyle(color: Color(AppConfig.accent2)),
+                ),
+                onTap: () async {
+                  Navigator.of(sheetCtx).pop();
+                  await service.deleteDownload(existing.id);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Offline episode deleted.')),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Download shuru ho gaya!')),
-      );
-    } catch (_) {
-      await NativeBridge.openUrl(dlUrl);
+      return;
     }
+
+    final active = service.activeForEpisode(
+      animeId: widget.anime.animeId,
+      seasonNumber: _currentEpisode.seasonNumber,
+      episodeNumber: _currentEpisode.episodeNumber,
+    );
+    if (active != null) {
+      await service.cancelDownload(active.meta.id);
+      return;
+    }
+
+    final err = await service.startDownload(
+      anime: widget.anime,
+      episode: _currentEpisode,
+      source: _currentSource,
+      isFanDub: widget.isFanDub,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          err ?? 'Downloading privately inside AniStream (Profile → Downloads).',
+        ),
+        backgroundColor: err != null ? const Color(0xFFB91C1C) : null,
+      ),
+    );
   }
 
   void _toggleFullscreen(bool enabled) {
@@ -304,14 +392,63 @@ class _WatchScreenState extends State<WatchScreen> {
                               : null,
                         ),
                       ),
-                      if (_currentSource.downloadUrl.isNotEmpty) ...[
+                      if (_currentSource.downloadUrl.isNotEmpty ||
+                          DownloadService.isSupportedDirectUrl(_currentSource.streamUrl)) ...[
                         const SizedBox(width: 8),
-                        GlassIconButton(
-                          icon: Icons.download_rounded,
-                          tooltip: 'Download',
-                          size: 40,
-                          iconSize: 20,
-                          onPressed: _downloadCurrent,
+                        ListenableBuilder(
+                          listenable: DownloadService.instance,
+                          builder: (context, _) {
+                            final svc = DownloadService.instance;
+                            final saved = svc.findForEpisode(
+                              animeId: widget.anime.animeId,
+                              seasonNumber: _currentEpisode.seasonNumber,
+                              episodeNumber: _currentEpisode.episodeNumber,
+                            );
+                            final active = svc.activeForEpisode(
+                              animeId: widget.anime.animeId,
+                              seasonNumber: _currentEpisode.seasonNumber,
+                              episodeNumber: _currentEpisode.episodeNumber,
+                            );
+                            if (active != null) {
+                              return Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  GlassIconButton(
+                                    icon: Icons.close_rounded,
+                                    tooltip: 'Cancel download (${active.progressLabel})',
+                                    size: 40,
+                                    iconSize: 16,
+                                    onPressed: _downloadCurrent,
+                                  ),
+                                  IgnorePointer(
+                                    child: SizedBox(
+                                      width: 34,
+                                      height: 34,
+                                      child: CircularProgressIndicator(
+                                        value: active.progress,
+                                        strokeWidth: 2.3,
+                                        color: const Color(AppConfig.accent),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }
+                            return GlassIconButton(
+                              icon: saved != null
+                                  ? Icons.download_done_rounded
+                                  : Icons.download_rounded,
+                              iconColor: saved != null
+                                  ? const Color(0xFF10B981)
+                                  : null,
+                              tooltip: saved != null
+                                  ? 'Downloaded (tap to play offline)'
+                                  : 'Save privately in app',
+                              size: 40,
+                              iconSize: 20,
+                              onPressed: _downloadCurrent,
+                            );
+                          },
                         ),
                       ],
                       if (_engine == 'exoplayer') ...[
@@ -395,7 +532,7 @@ class _WatchScreenState extends State<WatchScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Multi-audio: Player ke andar audio / gear (⚙) icon se language switch karein.',
+                              'Multi-audio: Switch audio language using the audio / gear (⚙) icon inside the player.',
                               style: TextStyle(
                                 color: muted,
                                 fontSize: 11.8,

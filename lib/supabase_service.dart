@@ -31,6 +31,7 @@ class SupabaseService {
   static const String _animeCacheKey = 'anistream_cache_anime_v1';
   static const String _fanDubCacheKey = 'anistream_cache_fandub_v1';
   static const String _likesCacheKey = 'anistream_cache_likes_v1';
+  static const String _ownerReportCacheKey = 'anistream_owner_report_cache_v1';
 
   static const int _animeCacheTtlMs = 10 * 60 * 1000; // 10 min
   static const int _fanDubCacheTtlMs = 15 * 60 * 1000; // 15 min
@@ -73,23 +74,23 @@ class SupabaseService {
     final raw = _err(r, fallback);
     final lower = raw.toLowerCase();
     if (lower.contains('invalid login credentials')) {
-      return 'Email ya password galat hai. Agar account abhi banaya hai to pehle email verify karein.';
+      return 'Invalid email or password. If you just signed up, please verify your email first.';
     }
     if (lower.contains('email not confirmed')) {
-      return 'Email abhi verify nahi hua hai! Apna inbox/spam folder check karein ya neeche se verification link dobara bhejein.';
+      return 'Email not verified yet! Check your inbox/spam folder or resend the verification link below.';
     }
     if (lower.contains('user already registered') ||
         lower.contains('already been registered')) {
-      return 'Yeh email pehle se registered hai! Login karein ya Forgot Password use karein.';
+      return 'This email is already registered! Please sign in or use Forgot Password.';
     }
     if (lower.contains('password should be at least')) {
-      return 'Password kam se kam 8 characters ka hona chahiye.';
+      return 'Password must be at least 8 characters long.';
     }
     if (lower.contains('rate limit') || r.statusCode == 429) {
-      return 'Bahut zyada requests ho gayi hain. Thodi der baad dobara try karein.';
+      return 'Too many requests. Please try again in a moment.';
     }
     if (lower.contains('unable to validate email') || lower.contains('invalid email')) {
-      return 'Sahi email address daalein.';
+      return 'Please enter a valid email address.';
     }
     return raw;
   }
@@ -160,6 +161,9 @@ class SupabaseService {
 
   Future<void> _saveSession(AuthSession? session, {bool persist = true}) async {
     _session = session;
+    if (session == null || !session.isOwner) {
+      await NativeBridge.removePref(_ownerReportCacheKey);
+    }
     if (session == null || !persist) {
       await NativeBridge.removePref(_sessionKey);
     } else {
@@ -178,12 +182,12 @@ class SupabaseService {
       body: jsonEncode({'email': email.trim(), 'password': password}),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_friendlyAuthError(res, 'Login nahi hua'));
+      throw AniStreamException(_friendlyAuthError(res, 'Sign in failed'));
     }
     final session = AuthSession.fromJson(
       jsonDecode(res.body) as Map<String, dynamic>,
     );
-    if (session == null) throw const AniStreamException('Session nahi mila.');
+    if (session == null) throw const AniStreamException('Session not found.');
     await _saveSession(session, persist: persist);
     return session;
   }
@@ -224,7 +228,7 @@ class SupabaseService {
       }),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_friendlyAuthError(res, 'Account nahi bana'));
+      throw AniStreamException(_friendlyAuthError(res, 'Could not create account'));
     }
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
 
@@ -232,7 +236,7 @@ class SupabaseService {
     final identities = decoded['identities'];
     if (identities is List && identities.isEmpty) {
       throw const AniStreamException(
-        'Yeh email pehle se registered hai! Login karein ya Forgot Password dabayein.',
+        'This email is already registered! Please sign in or tap Forgot Password.',
       );
     }
 
@@ -255,7 +259,7 @@ class SupabaseService {
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw AniStreamException(
-        _friendlyAuthError(res, 'Verification email nahi gaya'),
+        _friendlyAuthError(res, 'Verification email could not be sent'),
       );
     }
   }
@@ -271,7 +275,7 @@ class SupabaseService {
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw AniStreamException(
-        _friendlyAuthError(res, 'Reset link nahi bheja ja saka'),
+        _friendlyAuthError(res, 'Could not send reset link'),
       );
     }
   }
@@ -336,7 +340,7 @@ class SupabaseService {
   Future<String> _uploadToAvatarsBucket(PickedImage image, String path) async {
     final s = await getSession();
     if (s == null) {
-      throw const AniStreamException('Upload ke liye pehle login karein.');
+      throw const AniStreamException('Please sign in first to upload.');
     }
     final encoded = path.split('/').map(Uri.encodeComponent).join('/');
     final res = await _client.post(
@@ -349,7 +353,7 @@ class SupabaseService {
       body: image.bytes,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Image upload nahi hui'));
+      throw AniStreamException(_err(res, 'Image upload failed'));
     }
     return path;
   }
@@ -374,7 +378,7 @@ class SupabaseService {
   Future<AuthSession> _updateUserMetadata(Map<String, dynamic> dataPatch) async {
     final s = await getSession();
     if (s == null) {
-      throw const AniStreamException('Pehle login karein.');
+      throw const AniStreamException('Please sign in first.');
     }
     final res = await _client.put(
       Uri.parse('$_base/auth/v1/user'),
@@ -385,7 +389,7 @@ class SupabaseService {
       body: jsonEncode({'data': dataPatch}),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_friendlyAuthError(res, 'Profile save nahi hua'));
+      throw AniStreamException(_friendlyAuthError(res, 'Could not save profile'));
     }
     final userJson = jsonDecode(res.body) as Map<String, dynamic>;
     final updated = AuthSession.fromJson({
@@ -395,7 +399,7 @@ class SupabaseService {
       'user': userJson,
     });
     if (updated == null) {
-      throw const AniStreamException('Updated profile parse nahi hua.');
+      throw const AniStreamException('Failed to parse updated profile.');
     }
     await _saveSession(updated);
     return updated;
@@ -453,7 +457,7 @@ class SupabaseService {
 
   Future<AuthSession> uploadAvatarImage(PickedImage image) async {
     final s = await getSession();
-    if (s == null) throw const AniStreamException('Pehle login karein.');
+    if (s == null) throw const AniStreamException('Please sign in first.');
     final oldPath = s.avatarPath;
     final path =
         '${s.userId}/${DateTime.now().millisecondsSinceEpoch}.${image.extension}';
@@ -475,7 +479,7 @@ class SupabaseService {
 
   Future<AuthSession> uploadCoverImage(PickedImage image) async {
     final s = await getSession();
-    if (s == null) throw const AniStreamException('Pehle login karein.');
+    if (s == null) throw const AniStreamException('Please sign in first.');
     final oldPath = s.coverPath;
     final path =
         '${s.userId}/cover-${DateTime.now().millisecondsSinceEpoch}.${image.extension}';
@@ -498,7 +502,7 @@ class SupabaseService {
 
   Future<AuthSession> removeCover() async {
     final s = await getSession();
-    if (s == null) throw const AniStreamException('Pehle login karein.');
+    if (s == null) throw const AniStreamException('Please sign in first.');
     final oldPath = s.coverPath;
     final updated = await _updateUserMetadata({
       'cover_path': null,
@@ -605,7 +609,7 @@ class SupabaseService {
       try {
         final res = await _getWithRetry(uri, headers: _headers());
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          throw AniStreamException(_err(res, 'Anime list load nahi hui'));
+          throw AniStreamException(_err(res, 'Failed to load anime list'));
         }
         final data = jsonDecode(res.body);
         if (data is! List) return const <AnimeItem>[];
@@ -678,7 +682,7 @@ class SupabaseService {
       try {
         final res = await _getWithRetry(uri, headers: _headers());
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          throw AniStreamException(_err(res, 'Fan Dub list load nahi hui'));
+          throw AniStreamException(_err(res, 'Failed to load Fan Dub list'));
         }
         final data = jsonDecode(res.body);
         if (data is! List) return const <FanDubAnime>[];
@@ -1164,7 +1168,7 @@ class SupabaseService {
         headers: _headers(token: token),
       );
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw AniStreamException(_err(res, 'Unlike nahi hua'));
+        throw AniStreamException(_err(res, 'Failed to remove like'));
       }
       return false;
     } else {
@@ -1174,7 +1178,7 @@ class SupabaseService {
         body: jsonEncode({'anime_id': animeId, 'voter_id': voter}),
       );
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw AniStreamException(_err(res, 'Like save nahi hua'));
+        throw AniStreamException(_err(res, 'Failed to save like'));
       }
       return true;
     }
@@ -1210,16 +1214,16 @@ class SupabaseService {
     final s = await getSession();
     if (s == null) {
       throw const AniStreamException(
-        'Comment ya reply karne ke liye pehle Profile icon se login karein.',
+        'Please sign in from the Profile icon to post a comment or reply.',
       );
     }
     final cleanText = text.trim();
     if (cleanText.isEmpty) {
-      throw const AniStreamException('Comment khaali nahi ho sakta.');
+      throw const AniStreamException('Comment cannot be empty.');
     }
     if (cleanText.length > 1000) {
       throw const AniStreamException(
-        'Comment 1000 characters se chhota hona chahiye.',
+        'Comment must be 1000 characters or fewer.',
       );
     }
     final formattedText = (parentId != null && replyToName != null)
@@ -1246,14 +1250,14 @@ class SupabaseService {
       }),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Comment post nahi hua'));
+      throw AniStreamException(_err(res, 'Failed to post comment'));
     }
   }
 
   Future<void> deleteComment(String commentId) async {
     final s = await getSession();
     if (s == null) {
-      throw const AniStreamException('Comment delete karne ke liye login karein.');
+      throw const AniStreamException('Please sign in to delete a comment.');
     }
     final uri = Uri.parse('$_base/rest/v1/anime_comments').replace(
       queryParameters: {
@@ -1269,13 +1273,13 @@ class SupabaseService {
       },
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AniStreamException(_err(res, 'Comment delete nahi hua'));
+      throw AniStreamException(_err(res, 'Failed to delete comment'));
     }
     try {
       final decoded = jsonDecode(res.body);
       if (decoded is List && decoded.isEmpty) {
         throw const AniStreamException(
-          'Yeh comment delete nahi ho saka (sirf apna comment delete kar sakte hain).',
+          'Could not delete this comment (you can only delete your own comments).',
         );
       }
     } on AniStreamException {
@@ -1340,20 +1344,41 @@ class SupabaseService {
 
   // ---------- OWNER ANALYTICS & LIVE REPORT ----------
 
-  Future<int> _fetchExactCount(String table, {String? token}) async {
+  Future<OwnerReport?> loadCachedOwnerReport() async {
+    final s = await getSession();
+    if (s == null || !s.isOwner) return null;
+    final raw = await NativeBridge.readPref(_ownerReportCacheKey);
+    if (raw == null || raw.isEmpty) return null;
     try {
-      final uri = Uri.parse('$_base/rest/v1/$table').replace(
-        queryParameters: {'select': '*'},
-      );
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return OwnerReport.fromJson(decoded, _base, usedCache: true);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<int?> _fetchExactCount(
+    String table, {
+    String? token,
+    bool allowAnonFallback = true,
+  }) async {
+    final uri = Uri.parse('$_base/rest/v1/$table').replace(
+      queryParameters: {'select': '*'},
+    );
+
+    Future<int?> requestWith(String? tok) async {
       final res = await _getWithRetry(
         uri,
         headers: {
-          ..._headers(token: token),
+          ..._headers(token: tok),
           'Prefer': 'count=exact',
           'Range': '0-0',
         },
         maxRetries: 1,
       );
+      if (res.statusCode == 401 || res.statusCode == 403) return -1;
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
       final cr = res.headers['content-range'] ?? res.headers['Content-Range'] ?? '';
       final slash = cr.lastIndexOf('/');
       if (slash != -1) {
@@ -1361,70 +1386,110 @@ class SupabaseService {
         final parsed = int.tryParse(raw);
         if (parsed != null) return parsed;
       }
+      return null;
+    }
+
+    try {
+      var count = await requestWith(token);
+      if (count == -1 && allowAnonFallback && token != null && token.isNotEmpty) {
+        count = await requestWith(null);
+      }
+      if (count != null && count >= 0) return count;
     } catch (_) {}
-    return 0;
+    return null;
   }
 
-  Future<({int total, String latestTag, int latestDownloads, List<({String tag, int downloads})> breakdown})>
-      _fetchReleaseDownloads() async {
+  Future<({
+    int total,
+    String latestTag,
+    int latestDownloads,
+    List<({String tag, int downloads})> breakdown,
+    String status,
+    String? error,
+  })> _fetchReleaseDownloads() async {
     try {
-      final uri = Uri.parse(
-        'https://api.github.com/repos/${AppConfig.githubRepo}/releases?per_page=30',
-      );
-      final res = await _client
-          .get(
-            uri,
-            headers: const {
-              'Accept': 'application/vnd.github+json',
-              'User-Agent': 'AniStream-App',
-            },
-          )
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        return (
-          total: 0,
-          latestTag: '',
-          latestDownloads: 0,
-          breakdown: const <({String tag, int downloads})>[],
-        );
-      }
-      final list = jsonDecode(res.body);
-      if (list is! List) {
-        return (
-          total: 0,
-          latestTag: '',
-          latestDownloads: 0,
-          breakdown: const <({String tag, int downloads})>[],
-        );
-      }
       int total = 0;
       String latestTag = '';
       int latestDl = 0;
       final breakdown = <({String tag, int downloads})>[];
-      for (final rel in list.whereType<Map<String, dynamic>>()) {
-        final tag = (rel['tag_name'] ?? '').toString();
-        final assets = (rel['assets'] as List?) ?? const [];
-        int relDl = 0;
-        for (final a in assets.whereType<Map<String, dynamic>>()) {
-          final name = (a['name'] ?? '').toString().toLowerCase();
-          if (name.endsWith('.apk')) {
-            relDl += (a['download_count'] as num?)?.toInt() ?? 0;
+      String? nextUrl =
+          'https://api.github.com/repos/${AppConfig.githubRepo}/releases?per_page=100';
+      int pages = 0;
+
+      while (nextUrl != null && pages < 5) {
+        pages++;
+        final res = await _client
+            .get(
+              Uri.parse(nextUrl),
+              headers: const {
+                'Accept': 'application/vnd.github+json',
+                'User-Agent': 'AniStream-App',
+                'Cache-Control': 'no-cache',
+              },
+            )
+            .timeout(const Duration(seconds: 12));
+
+        if (res.statusCode == 403 || res.statusCode == 429) {
+          final remaining =
+              res.headers['x-ratelimit-remaining'] ?? res.headers['X-RateLimit-Remaining'];
+          final isLimit = res.statusCode == 429 || remaining == '0';
+          return (
+            total: 0,
+            latestTag: '',
+            latestDownloads: 0,
+            breakdown: const <({String tag, int downloads})>[],
+            status: isLimit ? 'rate_limited' : 'error',
+            error: isLimit
+                ? 'GitHub API rate limit reached on this network. Showing last saved download count.'
+                : 'GitHub API temporarily blocked (HTTP ${res.statusCode}).',
+          );
+        }
+
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          return (
+            total: 0,
+            latestTag: '',
+            latestDownloads: 0,
+            breakdown: const <({String tag, int downloads})>[],
+            status: 'error',
+            error: 'GitHub API error (HTTP ${res.statusCode}).',
+          );
+        }
+
+        final list = jsonDecode(res.body);
+        if (list is! List) break;
+        for (final rel in list.whereType<Map<String, dynamic>>()) {
+          final tag = (rel['tag_name'] ?? '').toString();
+          final assets = (rel['assets'] as List?) ?? const [];
+          int relDl = 0;
+          for (final a in assets.whereType<Map<String, dynamic>>()) {
+            final name = (a['name'] ?? '').toString().toLowerCase();
+            if (name.endsWith('.apk')) {
+              relDl += (a['download_count'] as num?)?.toInt() ?? 0;
+            }
+          }
+          if (latestTag.isEmpty && tag.isNotEmpty) {
+            latestTag = tag;
+            latestDl = relDl;
+          }
+          total += relDl;
+          if (tag.isNotEmpty) {
+            breakdown.add((tag: tag, downloads: relDl));
           }
         }
-        if (latestTag.isEmpty && tag.isNotEmpty) {
-          latestTag = tag;
-          latestDl = relDl;
-        }
-        total += relDl;
-        if (tag.isNotEmpty) {
-          breakdown.add((tag: tag, downloads: relDl));
-        }
+
+        final link = res.headers['link'] ?? res.headers['Link'] ?? '';
+        final nextMatch = RegExp(r'<([^>]+)>;\s*rel="next"').firstMatch(link);
+        nextUrl = nextMatch?.group(1);
       }
+
       return (
         total: total,
         latestTag: latestTag,
         latestDownloads: latestDl,
         breakdown: breakdown,
+        status: 'live',
+        error: null,
       );
     } catch (_) {
       return (
@@ -1432,6 +1497,8 @@ class SupabaseService {
         latestTag: '',
         latestDownloads: 0,
         breakdown: const <({String tag, int downloads})>[],
+        status: 'error',
+        error: 'Could not reach GitHub Releases right now. Check your connection and retry.',
       );
     }
   }
@@ -1439,10 +1506,14 @@ class SupabaseService {
   Future<OwnerReport> fetchOwnerReport() async {
     final s = await getSession();
     if (s == null || !s.isOwner) {
-      throw const AniStreamException('Owner report sirf owner account ke liye hai.');
+      throw const AniStreamException(
+        'Owner report is restricted to the owner account.',
+      );
     }
 
-    final countsFuture = Future.wait<int>([
+    final cached = await loadCachedOwnerReport();
+
+    final countsFuture = Future.wait<int?>([
       _fetchExactCount('anime', token: s.accessToken),
       _fetchExactCount('episodes', token: s.accessToken),
       _fetchExactCount('language_episodes', token: s.accessToken),
@@ -1451,8 +1522,8 @@ class SupabaseService {
       _fetchExactCount('fan_dub_episodes', token: s.accessToken),
       _fetchExactCount('anime_likes', token: s.accessToken),
       _fetchExactCount('anime_comments', token: s.accessToken),
-      _fetchExactCount('watch_history', token: s.accessToken),
-      _fetchExactCount('profiles', token: s.accessToken),
+      _fetchExactCount('watch_history', token: s.accessToken, allowAnonFallback: false),
+      _fetchExactCount('profiles', token: s.accessToken, allowAnonFallback: false),
     ]);
 
     final dlFuture = _fetchReleaseDownloads();
@@ -1468,6 +1539,7 @@ class SupabaseService {
       final voters = <String>{};
       int offset = 0;
       const pageSize = 1000;
+      bool fetchedAny = false;
       while (offset < 5000) {
         try {
           final res = await _getWithRetry(
@@ -1475,7 +1547,7 @@ class SupabaseService {
               queryParameters: {'select': 'anime_id,voter_id'},
             ),
             headers: {
-              ..._headers(token: s.accessToken),
+              ..._headers(),
               'Range': '$offset-${offset + pageSize - 1}',
             },
             maxRetries: 1,
@@ -1483,6 +1555,7 @@ class SupabaseService {
           if (res.statusCode < 200 || res.statusCode >= 300) break;
           final data = jsonDecode(res.body);
           if (data is! List || data.isEmpty) break;
+          fetchedAny = true;
           for (final r in data.whereType<Map<String, dynamic>>()) {
             final aid = (r['anime_id'] ?? '').toString();
             final vid = (r['voter_id'] ?? '').toString();
@@ -1499,7 +1572,11 @@ class SupabaseService {
           .map((e) => (animeId: e.key, likes: e.value))
           .toList()
         ..sort((a, b) => b.likes.compareTo(a.likes));
-      return (uniqueVoters: voters.length, top: top.take(5).toList());
+      return (
+        ok: fetchedAny,
+        uniqueVoters: voters.length,
+        top: top.take(5).toList(),
+      );
     }();
 
     final watchersFuture = () async {
@@ -1534,15 +1611,18 @@ class SupabaseService {
       watchersFuture,
     ]);
 
-    final counts = results[0] as List<int>;
+    final counts = results[0] as List<int?>;
     final dl = results[1] as ({
       int total,
       String latestTag,
       int latestDownloads,
       List<({String tag, int downloads})> breakdown,
+      String status,
+      String? error,
     });
     final commentRows = results[2] as List<Map<String, dynamic>>;
     final likesStats = results[3] as ({
+      bool ok,
       int uniqueVoters,
       List<({String animeId, int likes})> top,
     });
@@ -1552,27 +1632,57 @@ class SupabaseService {
         .map((r) => CommentItem.fromJson(r, _base))
         .toList();
 
-    return OwnerReport(
+    final dlFailed = dl.status != 'live';
+    final useCachedDownloads = dlFailed && cached != null && cached.totalDownloads > 0;
+    final totalDownloads = useCachedDownloads ? cached.totalDownloads : dl.total;
+    final latestTag = useCachedDownloads ? cached.latestReleaseTag : dl.latestTag;
+    final latestDl = useCachedDownloads
+        ? cached.latestReleaseDownloads
+        : dl.latestDownloads;
+    final breakdown = useCachedDownloads ? cached.releaseBreakdown : dl.breakdown;
+    final dlStatus = useCachedDownloads ? 'cached' : dl.status;
+
+    final report = OwnerReport(
       generatedAt: DateTime.now(),
-      totalDownloads: dl.total,
-      latestReleaseTag: dl.latestTag,
-      latestReleaseDownloads: dl.latestDownloads,
-      releaseBreakdown: dl.breakdown,
-      totalAnime: counts[0],
-      totalEpisodes: counts[1],
-      totalLangEpisodes: counts[2],
-      totalEpisodeLinks: counts[3],
-      totalFanDubAnime: counts[4],
-      totalFanDubEpisodes: counts[5],
-      totalLikes: counts[6],
-      uniqueLikers: likesStats.uniqueVoters,
-      totalComments: counts[7],
-      recentComments: comments,
-      totalEpisodeWatches: counts[8],
-      uniqueWatchers: uniqueWatchers,
-      totalRegisteredUsers: counts[9],
-      topLikedAnime: likesStats.top,
+      totalDownloads: totalDownloads,
+      latestReleaseTag: latestTag,
+      latestReleaseDownloads: latestDl,
+      releaseBreakdown: breakdown,
+      totalAnime: counts[0] ?? cached?.totalAnime ?? 0,
+      totalEpisodes: counts[1] ?? cached?.totalEpisodes ?? 0,
+      totalLangEpisodes: counts[2] ?? cached?.totalLangEpisodes ?? 0,
+      totalEpisodeLinks: counts[3] ?? cached?.totalEpisodeLinks ?? 0,
+      totalFanDubAnime: counts[4] ?? cached?.totalFanDubAnime ?? 0,
+      totalFanDubEpisodes: counts[5] ?? cached?.totalFanDubEpisodes ?? 0,
+      totalLikes: counts[6] ?? cached?.totalLikes ?? 0,
+      uniqueLikers: likesStats.ok
+          ? likesStats.uniqueVoters
+          : (cached?.uniqueLikers ?? 0),
+      totalComments: counts[7] ?? cached?.totalComments ?? 0,
+      recentComments: comments.isNotEmpty
+          ? comments
+          : (cached?.recentComments ?? const []),
+      totalEpisodeWatches: counts[8] ?? cached?.totalEpisodeWatches ?? 0,
+      uniqueWatchers: uniqueWatchers > 0
+          ? uniqueWatchers
+          : (cached?.uniqueWatchers ?? 0),
+      totalRegisteredUsers: counts[9] ?? cached?.totalRegisteredUsers ?? 0,
+      topLikedAnime: likesStats.ok
+          ? likesStats.top
+          : (cached?.topLikedAnime ?? const []),
+      downloadsStatus: dlStatus,
+      downloadsError: dl.error,
+      usedCache: useCachedDownloads,
     );
+
+    if (dl.status == 'live' || report.totalAnime > 0) {
+      await NativeBridge.writePref(
+        _ownerReportCacheKey,
+        jsonEncode(report.toJson()),
+      );
+    }
+
+    return report;
   }
 }
 

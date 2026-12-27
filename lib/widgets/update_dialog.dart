@@ -21,8 +21,8 @@ Future<void> triggerUpdateDownload(
         SnackBar(
           content: Text(
             status == 'browser'
-                ? 'Browser mein update download khul raha hai...'
-                : 'Download shuru (${info.apkFileName})! Downloads folder se install karein.',
+                ? 'Opening update download in browser...'
+                : 'Download started (${info.apkFileName})! Install it from your Downloads folder.',
           ),
         ),
       );
@@ -228,7 +228,7 @@ class _UpdateDialog extends StatelessWidget {
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Download link copy ho gaya!'),
+                          content: Text('Download link copied!'),
                         ),
                       );
                     },

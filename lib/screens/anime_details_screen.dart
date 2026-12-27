@@ -141,7 +141,7 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
       if (mounted) {
         setState(() => _comments = fresh);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Comment post ho gaya!')),
+          const SnackBar(content: Text('Comment posted!')),
         );
       }
     } catch (e) {
@@ -193,7 +193,7 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
           _replyCtrl.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('@$replyTo ko reply post ho gaya!')),
+          SnackBar(content: Text('Reply posted to @$replyTo!')),
         );
       }
     } catch (e) {
@@ -210,11 +210,11 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Comment delete karein?'),
+        title: const Text('Delete comment?'),
         content: Text(
           comment.isReply
-              ? 'Kya aap apna yeh reply delete karna chahte hain?'
-              : 'Kya aap apna yeh comment delete karna chahte hain?',
+              ? 'Are you sure you want to delete this reply?'
+              : 'Are you sure you want to delete this comment?',
         ),
         actions: [
           TextButton(
@@ -244,7 +244,7 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
         }
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Comment delete ho gaya!')),
+        const SnackBar(content: Text('Comment deleted!')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -728,7 +728,7 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                               controller: _commentCtrl,
                               style: TextStyle(color: textColor, fontSize: 13.5),
                               decoration: InputDecoration(
-                                hintText: 'Comment likhein...',
+                                hintText: 'Write a comment...',
                                 hintStyle: TextStyle(color: muted, fontSize: 13),
                                 filled: true,
                                 fillColor: surface,
@@ -783,7 +783,7 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
                     child: Text(
-                      'Abhi koi comment nahi hai. Pehla comment aap karein!',
+                      'No comments yet. Be the first to comment!',
                       style: TextStyle(color: muted, fontSize: 13),
                     ),
                   ),
@@ -1233,7 +1233,7 @@ class _AnimeDetailsScreenState extends State<AnimeDetailsScreen> {
                   autofocus: true,
                   style: TextStyle(color: textColor, fontSize: 13),
                   decoration: InputDecoration(
-                    hintText: '@$replyTo ko reply likhein...',
+                    hintText: 'Write a reply to @$replyTo...',
                     hintStyle: TextStyle(color: muted, fontSize: 12.2),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(

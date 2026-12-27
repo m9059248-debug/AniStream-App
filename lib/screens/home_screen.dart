@@ -117,7 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Image.asset('assets/icon.png', width: 64, height: 64),
               const SizedBox(height: 14),
               Text(
-                'Data load nahi hua',
+                'Failed to load data',
                 style: TextStyle(
                   color: textColor,
                   fontSize: 18,

@@ -61,7 +61,7 @@ class _SearchScreenState extends State<SearchScreen> {
             style: TextStyle(color: textColor, fontSize: 14.5),
             cursorColor: const Color(AppConfig.accent),
             decoration: InputDecoration(
-              hintText: 'Anime search karein (title, genre, Hindi)...',
+              hintText: 'Search anime (title, genre, language)...',
               hintStyle: TextStyle(color: mutedColor, fontSize: 13.5),
               prefixIcon: const Icon(
                 Icons.search_rounded,
@@ -97,7 +97,7 @@ class _SearchScreenState extends State<SearchScreen> {
           child: results.isEmpty
               ? Center(
                   child: Text(
-                    'Koi anime nahi mila.',
+                    'No anime found.',
                     style: TextStyle(color: mutedColor, fontSize: 14.5),
                   ),
                 )

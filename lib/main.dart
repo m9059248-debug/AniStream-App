@@ -212,7 +212,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
       } else if (manual && targetCtx.mounted) {
         ScaffoldMessenger.of(targetCtx).showSnackBar(
           SnackBar(
-            content: Text('Aap latest version par hain (v$installed).'),
+            content: Text('You are on the latest version (v$installed).'),
           ),
         );
       }
@@ -220,7 +220,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
       if (manual && targetCtx.mounted) {
         ScaffoldMessenger.of(targetCtx).showSnackBar(
           const SnackBar(
-            content: Text('Update check nahi ho paaya. Internet check karein.'),
+            content: Text('Could not check for updates. Please check your internet connection.'),
           ),
         );
       }
@@ -513,7 +513,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           title: 'Ongoing Series',
                           subtitle: 'Currently running weekly episodes',
                           icon: Icons.bolt_rounded,
-                          emptyText: 'Abhi koi ongoing series nahi hai.',
+                          emptyText: 'No ongoing series available right now.',
                           items: ongoingList,
                           likeCounts: _likeCounts,
                           likedIds: _likedIds,
@@ -526,7 +526,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           title: 'Anime Series',
                           subtitle: 'Complete seasons and episodic series',
                           icon: Icons.tv_rounded,
-                          emptyText: 'Abhi koi anime series nahi mili.',
+                          emptyText: 'No anime series found.',
                           items: seriesList,
                           likeCounts: _likeCounts,
                           likedIds: _likedIds,
@@ -538,7 +538,7 @@ class _AniStreamShellState extends State<AniStreamShell> {
                           title: 'Anime Movies',
                           subtitle: 'Standalone movies & theatrical releases',
                           icon: Icons.movie_rounded,
-                          emptyText: 'Abhi koi movie nahi mili.',
+                          emptyText: 'No anime movies found.',
                           items: moviesList,
                           likeCounts: _likeCounts,
                           likedIds: _likedIds,

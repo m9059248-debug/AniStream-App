@@ -1,7 +1,17 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../models.dart';
+
+const String _ownerRlsSql = '''
+-- Run once in Supabase Dashboard > SQL Editor to unlock global Views & Users counts for the owner account only:
+CREATE POLICY "owner_read_all_profiles" ON public.profiles
+  FOR SELECT USING ((auth.jwt() ->> 'email') = '${AppConfig.ownerEmail}');
+
+CREATE POLICY "owner_read_all_watch_history" ON public.watch_history
+  FOR SELECT USING ((auth.jwt() ->> 'email') = '${AppConfig.ownerEmail}');
+''';
 
 /// Full live Owner Analytics & App Report card shown ONLY inside the
 /// authenticated owner account (`AppConfig.ownerEmail`).
@@ -33,7 +43,8 @@ class OwnerDashboardCard extends StatelessWidget {
   String _formatTime(DateTime dt) {
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
+    final ss = dt.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
   }
 
   @override
@@ -45,6 +56,17 @@ class OwnerDashboardCard extends StatelessWidget {
     final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
     final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
     const gold = Color(0xFFFFB703);
+
+    final badgeColor = report?.downloadsStatus == 'live'
+        ? const Color(0xFF10B981)
+        : (report?.downloadsStatus == 'cached'
+            ? const Color(0xFFF59E0B)
+            : const Color(AppConfig.accent2));
+    final badgeLabel = report == null
+        ? 'SYNC'
+        : (report!.downloadsStatus == 'live'
+            ? 'LIVE'
+            : (report!.downloadsStatus == 'cached' ? 'CACHED' : 'RETRY'));
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -96,13 +118,13 @@ class OwnerDashboardCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                            color: badgeColor.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(99),
                           ),
-                          child: const Text(
-                            'LIVE',
+                          child: Text(
+                            badgeLabel,
                             style: TextStyle(
-                              color: Color(0xFF10B981),
+                              color: badgeColor,
                               fontSize: 9.5,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 0.5,
@@ -113,7 +135,7 @@ class OwnerDashboardCard extends StatelessWidget {
                     ),
                     Text(
                       report != null
-                          ? 'Updated at ${_formatTime(report!.generatedAt)} · Real Supabase & GitHub data'
+                          ? 'Updated ${_formatTime(report!.generatedAt)} · Supabase & GitHub'
                           : 'Loading live analytics...',
                       style: TextStyle(color: muted, fontSize: 11),
                     ),
@@ -137,22 +159,73 @@ class OwnerDashboardCard extends StatelessWidget {
             ],
           ),
 
-          if (error != null && report == null) ...[
-            const SizedBox(height: 12),
-            Text(
-              error!,
-              style: const TextStyle(
-                color: Color(AppConfig.accent2),
-                fontSize: 12.5,
+          if (error != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(AppConfig.accent2).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(AppConfig.accent2).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Text(
+                error!,
+                style: const TextStyle(
+                  color: Color(AppConfig.accent2),
+                  fontSize: 11.8,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ] else if (report == null) ...[
+          ],
+
+          if (report == null && error == null) ...[
             const SizedBox(height: 20),
             const Center(
               child: CircularProgressIndicator(color: gold),
             ),
             const SizedBox(height: 12),
-          ] else ...[
+          ] else if (report != null) ...[
+            if (report!.downloadsError != null &&
+                report!.downloadsError!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      size: 15,
+                      color: Color(0xFFF59E0B),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        report!.downloadsError!,
+                        style: TextStyle(
+                          color: isDark
+                              ? const Color(0xFFFCD34D)
+                              : const Color(0xFF92400E),
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
 
             // 6 Main KPI cards
@@ -162,15 +235,19 @@ class OwnerDashboardCard extends StatelessWidget {
               physics: const NeverScrollableScrollPhysics(),
               crossAxisSpacing: 8,
               mainAxisSpacing: 8,
-              childAspectRatio: 2.05,
+              childAspectRatio: 2.0,
               children: [
                 _KpiTile(
                   icon: Icons.download_rounded,
-                  label: 'App Downloads',
-                  value: '${report!.totalDownloads}',
+                  label: 'APK Downloads',
+                  value: report!.downloadsStatus != 'live' &&
+                          !report!.usedCache &&
+                          report!.totalDownloads == 0
+                      ? '—'
+                      : '${report!.totalDownloads}',
                   sub: report!.latestReleaseTag.isNotEmpty
-                      ? '${report!.latestReleaseTag}: ${report!.latestReleaseDownloads}'
-                      : 'GitHub Releases',
+                      ? '${report!.latestReleaseTag}: ${report!.latestReleaseDownloads} · GitHub'
+                      : 'GitHub Releases count',
                   accent: const Color(0xFF3B82F6),
                   surface: surface,
                   textColor: textColor,
@@ -229,7 +306,7 @@ class OwnerDashboardCard extends StatelessWidget {
                       : 'RLS',
                   sub: report!.totalEpisodeWatches > 0
                       ? '${report!.uniqueWatchers} watchers'
-                      : 'Private table policy',
+                      : 'Enable SQL policy',
                   accent: const Color(0xFF06B6D4),
                   surface: surface,
                   textColor: textColor,
@@ -243,17 +320,64 @@ class OwnerDashboardCard extends StatelessWidget {
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
               decoration: BoxDecoration(
                 color: surface,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: line),
               ),
-              child: Text(
-                report!.totalRegisteredUsers > 0
-                    ? 'Registered profiles visible: ${report!.totalRegisteredUsers} · Episode watch rows visible: ${report!.totalEpisodeWatches}'
-                    : 'Note: Supabase RLS ki wajah se "profiles" aur "watch_history" global counts sirf admin SQL policy enable hone par dikhenge. Downloads, Likes, Comments, Anime aur Episodes 100% live hain.',
-                style: TextStyle(color: muted, fontSize: 11.2, height: 1.35),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    report!.totalRegisteredUsers > 0
+                        ? 'Registered profiles visible: ${report!.totalRegisteredUsers} · Episode watch rows visible: ${report!.totalEpisodeWatches}'
+                        : 'Note: GitHub counts APK downloads from Releases (shared/sideloaded APKs cannot be tracked). Global "profiles" & "watch_history" counts require enabling the owner-only RLS SQL policy in Supabase.',
+                    style: TextStyle(color: muted, fontSize: 11.2, height: 1.35),
+                  ),
+                  if (report!.totalRegisteredUsers == 0 ||
+                      report!.totalEpisodeWatches == 0) ...[
+                    const SizedBox(height: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () async {
+                        await Clipboard.setData(
+                          const ClipboardData(text: _ownerRlsSql),
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Owner RLS SQL copied! Paste it in Supabase SQL Editor.',
+                            ),
+                          ),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(
+                              Icons.copy_rounded,
+                              size: 13.5,
+                              color: gold,
+                            ),
+                            SizedBox(width: 5),
+                            Text(
+                              'Copy Owner RLS SQL',
+                              style: TextStyle(
+                                color: gold,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
 
@@ -381,7 +505,7 @@ class OwnerDashboardCard extends StatelessWidget {
             const SizedBox(height: 8),
             if (report!.recentComments.isEmpty)
               Text(
-                'Abhi koi comment nahi hai.',
+                'No comments yet.',
                 style: TextStyle(color: muted, fontSize: 12.2),
               )
             else

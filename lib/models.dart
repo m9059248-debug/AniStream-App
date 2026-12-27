@@ -585,6 +585,9 @@ class OwnerReport {
     required this.uniqueWatchers,
     required this.totalRegisteredUsers,
     required this.topLikedAnime,
+    this.downloadsStatus = 'live',
+    this.downloadsError,
+    this.usedCache = false,
   });
 
   final DateTime generatedAt;
@@ -606,4 +609,224 @@ class OwnerReport {
   final int uniqueWatchers;
   final int totalRegisteredUsers;
   final List<({String animeId, int likes})> topLikedAnime;
+
+  /// One of: `live`, `cached`, `rate_limited`, `error`.
+  final String downloadsStatus;
+  final String? downloadsError;
+  final bool usedCache;
+
+  Map<String, dynamic> toJson() => {
+        'generated_at': generatedAt.toIso8601String(),
+        'total_downloads': totalDownloads,
+        'latest_release_tag': latestReleaseTag,
+        'latest_release_downloads': latestReleaseDownloads,
+        'release_breakdown': releaseBreakdown
+            .map((e) => {'tag': e.tag, 'downloads': e.downloads})
+            .toList(),
+        'total_anime': totalAnime,
+        'total_episodes': totalEpisodes,
+        'total_lang_episodes': totalLangEpisodes,
+        'total_episode_links': totalEpisodeLinks,
+        'total_fan_dub_anime': totalFanDubAnime,
+        'total_fan_dub_episodes': totalFanDubEpisodes,
+        'total_likes': totalLikes,
+        'unique_likers': uniqueLikers,
+        'total_comments': totalComments,
+        'recent_comments': recentComments
+            .map((c) => {
+                  'id': c.id,
+                  'anime_id': c.animeId,
+                  'user_id': c.userId,
+                  'user_name': c.userName,
+                  'comment_text': c.commentText,
+                  'created_at': c.createdAt,
+                  'admin_reply': c.adminReply,
+                  'user_avatar_url': c.avatarUrl,
+                  'user_avatar_path': c.avatarPath,
+                })
+            .toList(),
+        'total_episode_watches': totalEpisodeWatches,
+        'unique_watchers': uniqueWatchers,
+        'total_registered_users': totalRegisteredUsers,
+        'top_liked_anime': topLikedAnime
+            .map((e) => {'anime_id': e.animeId, 'likes': e.likes})
+            .toList(),
+      };
+
+  static OwnerReport? fromJson(
+    Map<String, dynamic> json,
+    String supabaseUrl, {
+    bool usedCache = true,
+  }) {
+    final dt = DateTime.tryParse((json['generated_at'] ?? '').toString());
+    if (dt == null) return null;
+    int readInt(String key) {
+      final v = json[key];
+      if (v is num) return v.toInt();
+      return int.tryParse((v ?? '').toString()) ?? 0;
+    }
+
+    final rawBreakdown = (json['release_breakdown'] as List?) ?? const [];
+    final breakdown = <({String tag, int downloads})>[];
+    for (final item in rawBreakdown.whereType<Map<String, dynamic>>()) {
+      final tag = (item['tag'] ?? '').toString();
+      if (tag.isEmpty) continue;
+      final dl = (item['downloads'] as num?)?.toInt() ?? 0;
+      breakdown.add((tag: tag, downloads: dl));
+    }
+
+    final rawTop = (json['top_liked_anime'] as List?) ?? const [];
+    final top = <({String animeId, int likes})>[];
+    for (final item in rawTop.whereType<Map<String, dynamic>>()) {
+      final aid = (item['anime_id'] ?? '').toString();
+      if (aid.isEmpty) continue;
+      final likes = (item['likes'] as num?)?.toInt() ?? 0;
+      top.add((animeId: aid, likes: likes));
+    }
+
+    final rawComments = (json['recent_comments'] as List?) ?? const [];
+    final comments = rawComments
+        .whereType<Map<String, dynamic>>()
+        .map((r) => CommentItem.fromJson(r, supabaseUrl))
+        .toList();
+
+    return OwnerReport(
+      generatedAt: dt,
+      totalDownloads: readInt('total_downloads'),
+      latestReleaseTag: (json['latest_release_tag'] ?? '').toString(),
+      latestReleaseDownloads: readInt('latest_release_downloads'),
+      releaseBreakdown: breakdown,
+      totalAnime: readInt('total_anime'),
+      totalEpisodes: readInt('total_episodes'),
+      totalLangEpisodes: readInt('total_lang_episodes'),
+      totalEpisodeLinks: readInt('total_episode_links'),
+      totalFanDubAnime: readInt('total_fan_dub_anime'),
+      totalFanDubEpisodes: readInt('total_fan_dub_episodes'),
+      totalLikes: readInt('total_likes'),
+      uniqueLikers: readInt('unique_likers'),
+      totalComments: readInt('total_comments'),
+      recentComments: comments,
+      totalEpisodeWatches: readInt('total_episode_watches'),
+      uniqueWatchers: readInt('unique_watchers'),
+      totalRegisteredUsers: readInt('total_registered_users'),
+      topLikedAnime: top,
+      downloadsStatus: usedCache ? 'cached' : 'live',
+      usedCache: usedCache,
+    );
+  }
+}
+
+/// Metadata for an episode downloaded privately inside AniStream's app sandbox.
+class DownloadedEpisode {
+  const DownloadedEpisode({
+    required this.id,
+    required this.animeId,
+    required this.title,
+    required this.thumbnailUrl,
+    required this.episodeNumber,
+    required this.seasonNumber,
+    required this.episodeTitle,
+    required this.language,
+    required this.quality,
+    required this.fileName,
+    required this.filePath,
+    required this.sizeBytes,
+    required this.downloadedAt,
+    this.isFanDub = false,
+    this.sourceUrl = '',
+  });
+
+  final String id;
+  final String animeId;
+  final String title;
+  final String thumbnailUrl;
+  final int episodeNumber;
+  final int seasonNumber;
+  final String episodeTitle;
+  final String language;
+  final String quality;
+  final String fileName;
+  final String filePath;
+  final int sizeBytes;
+  final String downloadedAt;
+  final bool isFanDub;
+  final String sourceUrl;
+
+  String get seasonEpisodeLabel =>
+      seasonNumber > 1 ? 'S$seasonNumber E$episodeNumber' : 'Episode $episodeNumber';
+
+  String get formattedSize {
+    if (sizeBytes <= 0) return 'Unknown size';
+    if (sizeBytes < 1024 * 1024) {
+      return '${(sizeBytes / 1024).toStringAsFixed(0)} KB';
+    }
+    if (sizeBytes < 1024 * 1024 * 1024) {
+      return '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(sizeBytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+
+  DownloadedEpisode copyWith({int? sizeBytes}) {
+    return DownloadedEpisode(
+      id: id,
+      animeId: animeId,
+      title: title,
+      thumbnailUrl: thumbnailUrl,
+      episodeNumber: episodeNumber,
+      seasonNumber: seasonNumber,
+      episodeTitle: episodeTitle,
+      language: language,
+      quality: quality,
+      fileName: fileName,
+      filePath: filePath,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      downloadedAt: downloadedAt,
+      isFanDub: isFanDub,
+      sourceUrl: sourceUrl,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'anime_id': animeId,
+        'title': title,
+        'thumbnail_url': thumbnailUrl,
+        'episode_number': episodeNumber,
+        'season_number': seasonNumber,
+        'episode_title': episodeTitle,
+        'language': language,
+        'quality': quality,
+        'file_name': fileName,
+        'file_path': filePath,
+        'size_bytes': sizeBytes,
+        'downloaded_at': downloadedAt,
+        'is_fan_dub': isFanDub,
+        'source_url': sourceUrl,
+      };
+
+  static DownloadedEpisode fromJson(Map<String, dynamic> json) {
+    int readInt(String key, {int fallback = 0}) {
+      final v = json[key];
+      if (v is num) return v.toInt();
+      return int.tryParse((v ?? '').toString()) ?? fallback;
+    }
+
+    return DownloadedEpisode(
+      id: (json['id'] ?? '').toString(),
+      animeId: (json['anime_id'] ?? '').toString(),
+      title: (json['title'] ?? 'Anime').toString(),
+      thumbnailUrl: (json['thumbnail_url'] ?? '').toString(),
+      episodeNumber: readInt('episode_number', fallback: 1),
+      seasonNumber: readInt('season_number', fallback: 1),
+      episodeTitle: (json['episode_title'] ?? '').toString(),
+      language: (json['language'] ?? '').toString(),
+      quality: (json['quality'] ?? '').toString(),
+      fileName: (json['file_name'] ?? '').toString(),
+      filePath: (json['file_path'] ?? '').toString(),
+      sizeBytes: readInt('size_bytes'),
+      downloadedAt: (json['downloaded_at'] ?? '').toString(),
+      isFanDub: json['is_fan_dub'] == true,
+      sourceUrl: (json['source_url'] ?? '').toString(),
+    );
+  }
 }

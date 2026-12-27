@@ -44,7 +44,7 @@ class FanDubScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Abhi koi Fan Dub anime nahi hai.',
+                  'No Fan Dub anime available yet.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: mutedColor, fontSize: 15),
                 ),
@@ -69,7 +69,7 @@ class FanDubScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Fans dwara Hindi dub kiye gaye special anime.',
+                          'Special anime dubbed in Hindi by fans.',
                           style: TextStyle(color: mutedColor, fontSize: 13),
                         ),
                       ],
