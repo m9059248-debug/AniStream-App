@@ -1,7 +1,7 @@
 /// AniStream Hindi live Supabase backend & exact theme colors.
 class AppConfig {
   static const String appName = 'AniStream';
-  static const String appVersion = '3.7.1';
+  static const String appVersion = '3.8.0';
   static const String ownerEmail = 'k99171561@gmail.com';
   static const String supportEmail = 'anistrem0975@gmail.com';
   static const String githubRepo = 'm9059248-debug/AniStream-App';

@@ -46,12 +46,25 @@ class AniPlayerController {
       'trackIndex': track?.trackIndex ?? -1,
     });
   }
+
+  Future<void> reload() async {
+    try {
+      await _channel.invokeMethod<void>('reload');
+    } catch (_) {}
+  }
+
+  Future<void> switchMirror() async {
+    try {
+      await _channel.invokeMethod<void>('switchMirror');
+    } catch (_) {}
+  }
 }
 
 /// Dual-engine native Android player:
-/// - Native Media3 ExoPlayer for direct multi-audio MKV/MP4/HLS/DASH streams
-///   with live embedded Audio Track & Subtitle switching.
-/// - Hardened ad-blocking WebView iframe shell for embed players (AbyssPlayer).
+/// - Tuned Media3 ExoPlayer for fast start (~1s), auto-retry, decoder fallback,
+///   and live embedded Audio Track & Subtitle switching.
+/// - Hardened ad-blocking WebView iframe shell for embed players (AbyssPlayer)
+///   with hardware acceleration, DNS/TLS preconnect, and renderer crash recovery.
 class AniPlayerView extends StatelessWidget {
   const AniPlayerView({
     super.key,
@@ -59,6 +72,7 @@ class AniPlayerView extends StatelessWidget {
     required this.onFullscreenChanged,
     this.onControllerReady,
     this.onTracksChanged,
+    this.onStateChanged,
   });
 
   final String streamUrl;
@@ -69,6 +83,7 @@ class AniPlayerView extends StatelessWidget {
     List<PlayerTrack> audioTracks,
     List<PlayerTrack> subtitleTracks,
   )? onTracksChanged;
+  final void Function(String state, String? message)? onStateChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +128,13 @@ class AniPlayerView extends StatelessWidget {
                   .map(PlayerTrack.fromMap)
                   .toList();
               onTracksChanged?.call(engine, audio, subs);
+            }
+          } else if (call.method == 'playerStateChanged') {
+            final map = call.arguments;
+            if (map is Map) {
+              final state = (map['state'] ?? 'ready').toString();
+              final message = map['message'] as String?;
+              onStateChanged?.call(state, message);
             }
           }
         });

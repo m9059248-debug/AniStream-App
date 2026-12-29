@@ -1,7 +1,7 @@
 name: anistream_app
 description: "AniStream — Native Flutter Anime Streaming App using AniStream Hindi Supabase data with zero ads."
 publish_to: 'none'
-version: 3.7.1+18
+version: 3.8.0+19
 
 environment:
   sdk: ^3.14.0
