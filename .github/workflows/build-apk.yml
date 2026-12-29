@@ -63,10 +63,9 @@ jobs:
           name: AniStream ${{ github.ref_name }}
           body: |
             AniStream Native Flutter Anime Streaming APK (${{ github.ref_name }})
-            - Notification System (100% Free, Foreground + 15-min Android Background WorkManager): real alerts for New Anime, New Episodes, Comment Replies (including Admin Replies), and New App Updates, plus Bell icon unread badge, Notifications Center, and per-category settings in Profile
-            - Private In-App Episode Downloads (Profile -> Downloads) stored strictly inside app sandbox (hidden from Gallery & File Manager) with offline Media3 ExoPlayer multi-audio playback
-            - Fixed Owner App Report: live pagination, rate-limit handling, cached snapshot fallback, HH:mm:ss refresh timestamp, and one-tap Copy Owner RLS SQL
-            - Full English UI across every screen, dialog, snackbar, and native Android error message
-            - Dual-engine player: native Media3 ExoPlayer (multi-audio & subtitles) + hardened ad-free AbyssPlayer iframe shell
+            - Faster Video Player & Anti-Freeze Fix: tuned Media3 ExoPlayer buffers (~1s start, 2s fast resume, 10s back buffer), hardware decoder fallback, auto-reconnect preserving timestamp, and WAKE_MODE_NETWORK
+            - AbyssPlayer WebView Speed Fix: eliminated slow post-load double-reload, added DNS/TLS preconnect, hardware layer acceleration, and automatic WebView renderer crash recovery
+            - Instant Fullscreen Toggle: fixed fullscreen destroying/reloading the player from 0:00, plus added Reload, Switch Mirror, and live loading/error overlay
+            - Free Notification System (native Android JobScheduler — zero startup crashes), Private In-App Downloads, Owner App Report, and full English UI
             - Permanent release signing key enabled (direct in-place updates without uninstalling older versions from v3.1.1+)
           files: ${{ env.APK_NAME }}

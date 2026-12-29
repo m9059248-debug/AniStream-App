@@ -48,6 +48,8 @@ class _WatchScreenState extends State<WatchScreen> {
   bool _isFullscreen = false;
   AniPlayerController? _playerController;
   String _engine = '';
+  String _playerState = 'loading';
+  String? _playerMessage;
   List<PlayerTrack> _audioTracks = const [];
   List<PlayerTrack> _subtitleTracks = const [];
 
@@ -100,8 +102,34 @@ class _WatchScreenState extends State<WatchScreen> {
   void _resetPlayerTracks() {
     _playerController = null;
     _engine = '';
+    _playerState = 'loading';
+    _playerMessage = null;
     _audioTracks = const [];
     _subtitleTracks = const [];
+  }
+
+  void _onPlayerStateChanged(String state, String? message) {
+    if (!mounted) return;
+    setState(() {
+      _playerState = state;
+      _playerMessage = message;
+    });
+  }
+
+  Future<void> _reloadPlayer() async {
+    setState(() {
+      _playerState = 'loading';
+      _playerMessage = null;
+    });
+    await _playerController?.reload();
+  }
+
+  Future<void> _switchMirror() async {
+    setState(() {
+      _playerState = 'loading';
+      _playerMessage = 'Switching mirror...';
+    });
+    await _playerController?.switchMirror();
   }
 
   void _selectEpisode(int index) {
@@ -249,151 +277,258 @@ class _WatchScreenState extends State<WatchScreen> {
     final muted = Color(isDark ? AppConfig.mutedDark : AppConfig.mutedLight);
     final line = Color(isDark ? AppConfig.lineDark : AppConfig.lineLight);
 
-    if (_isFullscreen) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _toggleFullscreen(false);
-        },
-        child: Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            children: [
-              Positioned.fill(
-                child: AniPlayerView(
-                  streamUrl: _currentSource.streamUrl,
-                  onFullscreenChanged: _toggleFullscreen,
-                  onControllerReady: (c) => _playerController = c,
-                  onTracksChanged: _onTracksChanged,
-                ),
-              ),
-              Positioned(
-                top: 12,
-                left: 12,
-                child: IconButton(
-                  onPressed: () => _toggleFullscreen(false),
-                  icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black.withValues(alpha: 0.6),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
     final anySubSelected = _subtitleTracks.any((t) => t.selected);
+    final isAbyssStream = _currentSource.streamUrl.toLowerCase().contains('abyss') ||
+        _currentSource.streamUrl.toLowerCase().contains('mobomark') ||
+        _currentSource.streamUrl.toLowerCase().contains('short.i');
 
-    return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Compact native top bar (never overlaps status bar/time/charging!)
-            Container(
-              height: 50,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(
-                color: surface,
-                border: Border(bottom: BorderSide(color: line)),
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: Icon(Icons.arrow_back_rounded, color: textColor),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    final playerBox = Container(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AniPlayerView(
+            streamUrl: _currentSource.streamUrl,
+            onFullscreenChanged: _toggleFullscreen,
+            onControllerReady: (c) => _playerController = c,
+            onTracksChanged: _onTracksChanged,
+            onStateChanged: _onPlayerStateChanged,
+          ),
+          if (_playerState == 'error')
+            ColoredBox(
+              color: Colors.black.withValues(alpha: 0.78),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.wifi_off_rounded,
+                      color: Colors.white70,
+                      size: 32,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _playerMessage ?? 'Playback stalled. Tap Reload.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          widget.anime.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: textColor,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
+                        GlassButton(
+                          label: 'Reload',
+                          icon: Icons.refresh_rounded,
+                          primary: true,
+                          fontSize: 12,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
                           ),
+                          onPressed: _reloadPlayer,
                         ),
-                        Text(
-                          _audioTracks.length > 1
-                              ? 'Episode ${_currentEpisode.episodeNumber} · ${_audioTracks.length} Audio Tracks'
-                              : 'Episode ${_currentEpisode.episodeNumber} · ${_engine == 'exoplayer' ? 'HD Multi-Audio Player' : 'Ad-Free Player'}',
-                          style: const TextStyle(
-                            color: Color(AppConfig.accent2),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                        if (isAbyssStream) ...[
+                          const SizedBox(width: 8),
+                          GlassButton(
+                            label: 'Switch Mirror',
+                            icon: Icons.swap_horiz_rounded,
+                            fontSize: 12,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            onPressed: _switchMirror,
                           ),
-                        ),
+                        ],
                       ],
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Fullscreen',
-                    icon: Icon(Icons.fullscreen_rounded, color: textColor),
-                    onPressed: () => _toggleFullscreen(true),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-
-            // 16:9 Dual-Engine Video Player (ExoPlayer Multi-Audio + Ad-Free AbyssPlayer iframe)
-            AspectRatio(
-              aspectRatio: 16 / 9,
+            )
+          else if (_playerState == 'loading' && _engine == 'iframe')
+            IgnorePointer(
               child: Container(
-                color: Colors.black,
-                child: AniPlayerView(
-                  streamUrl: _currentSource.streamUrl,
-                  onFullscreenChanged: _toggleFullscreen,
-                  onControllerReady: (c) => _playerController = c,
-                  onTracksChanged: _onTracksChanged,
+                color: Colors.black.withValues(alpha: 0.35),
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Color(AppConfig.accent),
+                      ),
+                    ),
+                    if (_playerMessage != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _playerMessage!,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
+          if (_isFullscreen)
+            Positioned(
+              top: 12,
+              left: 12,
+              child: IconButton(
+                onPressed: () => _toggleFullscreen(false),
+                icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.6),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
 
-            // Controls & Episode List
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-                children: [
-                  // Prev / Next / Download / External Player bar
-                  Row(
+    return PopScope(
+      canPop: !_isFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullscreen) _toggleFullscreen(false);
+      },
+      child: Scaffold(
+        backgroundColor: _isFullscreen ? Colors.black : bg,
+        body: SafeArea(
+          top: !_isFullscreen,
+          bottom: !_isFullscreen,
+          left: !_isFullscreen,
+          right: !_isFullscreen,
+          child: Column(
+            children: [
+              // Compact native top bar (hidden in fullscreen without destroying player!)
+              if (!_isFullscreen)
+                Container(
+                  height: 50,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    border: Border(bottom: BorderSide(color: line)),
+                  ),
+                  child: Row(
                     children: [
+                      IconButton(
+                        icon: Icon(Icons.arrow_back_rounded, color: textColor),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
                       Expanded(
-                        child: GlassButton(
-                          label: 'Prev',
-                          icon: Icons.skip_previous_rounded,
-                          expand: true,
-                          fontSize: 13,
-                          borderRadius: 12,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          onPressed: _episodeIndex > 0
-                              ? () => _selectEpisode(_episodeIndex - 1)
-                              : null,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.anime.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: textColor,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              _audioTracks.length > 1
+                                  ? 'Episode ${_currentEpisode.episodeNumber} · ${_audioTracks.length} Audio Tracks'
+                                  : 'Episode ${_currentEpisode.episodeNumber} · ${_engine == 'exoplayer' ? 'HD Multi-Audio Player' : 'Ad-Free Player'}',
+                              style: const TextStyle(
+                                color: Color(AppConfig.accent2),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: GlassButton(
-                          label: 'Next',
-                          icon: Icons.skip_next_rounded,
-                          primary: true,
-                          expand: true,
-                          fontSize: 13,
-                          borderRadius: 12,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          onPressed: _episodeIndex < widget.episodes.length - 1
-                              ? () => _selectEpisode(_episodeIndex + 1)
-                              : null,
-                        ),
+                      IconButton(
+                        tooltip: 'Fullscreen',
+                        icon: Icon(Icons.fullscreen_rounded, color: textColor),
+                        onPressed: () => _toggleFullscreen(true),
                       ),
-                      if (_currentSource.downloadUrl.isNotEmpty ||
-                          DownloadService.isSupportedDirectUrl(_currentSource.streamUrl)) ...[
+                    ],
+                  ),
+                ),
+
+              // Single stable player slot — toggling fullscreen NEVER destroys/reloads the video!
+              if (_isFullscreen)
+                Expanded(child: playerBox)
+              else
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: playerBox,
+                ),
+
+              // Controls & Episode List
+              if (!_isFullscreen)
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                    children: [
+                      // Prev / Next / Reload / Mirror / Download / External Player bar
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GlassButton(
+                              label: 'Prev',
+                              icon: Icons.skip_previous_rounded,
+                              expand: true,
+                              fontSize: 13,
+                              borderRadius: 12,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              onPressed: _episodeIndex > 0
+                                  ? () => _selectEpisode(_episodeIndex - 1)
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: GlassButton(
+                              label: 'Next',
+                              icon: Icons.skip_next_rounded,
+                              primary: true,
+                              expand: true,
+                              fontSize: 13,
+                              borderRadius: 12,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              onPressed: _episodeIndex < widget.episodes.length - 1
+                                  ? () => _selectEpisode(_episodeIndex + 1)
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GlassIconButton(
+                            icon: Icons.refresh_rounded,
+                            tooltip: 'Reload player',
+                            size: 40,
+                            iconSize: 19,
+                            onPressed: _reloadPlayer,
+                          ),
+                          if (isAbyssStream) ...[
+                            const SizedBox(width: 8),
+                            GlassIconButton(
+                              icon: Icons.swap_horiz_rounded,
+                              tooltip: 'Switch mirror',
+                              size: 40,
+                              iconSize: 19,
+                              onPressed: _switchMirror,
+                            ),
+                          ],
+                          if (_currentSource.downloadUrl.isNotEmpty ||
+                              DownloadService.isSupportedDirectUrl(_currentSource.streamUrl)) ...[
                         const SizedBox(width: 8),
                         ListenableBuilder(
                           listenable: DownloadService.instance,
@@ -752,6 +887,7 @@ class _WatchScreenState extends State<WatchScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
