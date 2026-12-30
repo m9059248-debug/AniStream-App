@@ -492,6 +492,73 @@ class OwnerDashboardCard extends StatelessWidget {
               ),
             ],
 
+            // Logged-in Users Report (Owner-only via RLS)
+            if (report!.recentUsers.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Logged-in Users (${report!.totalRegisteredUsers})',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...report!.recentUsers.take(15).map((u) {
+                final initial = u.name.trim().isNotEmpty
+                    ? u.name.trim()[0].toUpperCase()
+                    : 'U';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: line),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 15,
+                        backgroundColor: const Color(AppConfig.accent).withValues(alpha: 0.2),
+                        backgroundImage: u.avatarUrl.startsWith('http')
+                            ? NetworkImage(u.avatarUrl)
+                            : null,
+                        child: u.avatarUrl.startsWith('http')
+                            ? null
+                            : Text(
+                                initial,
+                                style: const TextStyle(
+                                  color: Color(AppConfig.accent2),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          u.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 12.6,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (u.relativeTime.isNotEmpty)
+                        Text(
+                          u.relativeTime,
+                          style: TextStyle(color: muted, fontSize: 10.6),
+                        ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+
             // Recent Comments Report
             const SizedBox(height: 16),
             Text(

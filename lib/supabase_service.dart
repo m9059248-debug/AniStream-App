@@ -1603,12 +1603,40 @@ class SupabaseService {
       return watchers.length;
     }();
 
+    final usersFuture = () async {
+      final users = <RegisteredUserSummary>[];
+      try {
+        final uri = Uri.parse('$_base/rest/v1/profiles').replace(
+          queryParameters: {
+            'select': 'id,name,avatar_url,updated_at',
+            'order': 'updated_at.desc',
+            'limit': '50',
+          },
+        );
+        final res = await _getWithRetry(
+          uri,
+          headers: _headers(token: s.accessToken),
+          maxRetries: 1,
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body);
+          if (data is List) {
+            for (final r in data.whereType<Map<String, dynamic>>()) {
+              users.add(RegisteredUserSummary.fromJson(r));
+            }
+          }
+        }
+      } catch (_) {}
+      return users;
+    }();
+
     final results = await Future.wait<dynamic>([
       countsFuture,
       dlFuture,
       commentsFuture,
       likesFuture,
       watchersFuture,
+      usersFuture,
     ]);
 
     final counts = results[0] as List<int?>;
@@ -1627,6 +1655,7 @@ class SupabaseService {
       List<({String animeId, int likes})> top,
     });
     final uniqueWatchers = results[4] as int;
+    final recentUsers = results[5] as List<RegisteredUserSummary>;
 
     final comments = commentRows
         .map((r) => CommentItem.fromJson(r, _base))
@@ -1666,10 +1695,17 @@ class SupabaseService {
       uniqueWatchers: uniqueWatchers > 0
           ? uniqueWatchers
           : (cached?.uniqueWatchers ?? 0),
-      totalRegisteredUsers: counts[9] ?? cached?.totalRegisteredUsers ?? 0,
+      totalRegisteredUsers: (counts[9] != null && counts[9]! > 0)
+          ? counts[9]!
+          : (recentUsers.isNotEmpty
+              ? recentUsers.length
+              : (cached?.totalRegisteredUsers ?? 0)),
       topLikedAnime: likesStats.ok
           ? likesStats.top
           : (cached?.topLikedAnime ?? const []),
+      recentUsers: recentUsers.isNotEmpty
+          ? recentUsers
+          : (cached?.recentUsers ?? const []),
       downloadsStatus: dlStatus,
       downloadsError: dl.error,
       usedCache: useCachedDownloads,

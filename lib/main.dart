@@ -305,44 +305,106 @@ class _AniStreamShellState extends State<AniStreamShell>
   }
 
   Future<void> _loadAll({bool forceRefresh = false}) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final results = await Future.wait([
-        widget.supabase.fetchAnimeList(forceRefresh: forceRefresh),
-        widget.supabase.fetchLikes(forceRefresh: forceRefresh),
-        widget.supabase.fetchFanDubList(forceRefresh: forceRefresh),
-        widget.supabase.loadWatchHistory(),
-        widget.supabase.getSession(),
-      ]);
-      if (!mounted) return;
-      final likes = results[1] as LikeSnapshot;
+    if (_animeList.isEmpty) {
       setState(() {
-        _animeList = results[0] as List<AnimeItem>;
+        _loading = true;
+        _error = null;
+      });
+    } else if (forceRefresh) {
+      setState(() => _error = null);
+    }
+
+    Future<List<AnimeItem>?> loadAnime() async {
+      try {
+        return await widget.supabase.fetchAnimeList(forceRefresh: forceRefresh);
+      } catch (e) {
+        if (!forceRefresh && _animeList.isEmpty) {
+          _error = e.toString();
+        }
+        return null;
+      }
+    }
+
+    Future<LikeSnapshot?> loadLikes() async {
+      try {
+        return await widget.supabase.fetchLikes(forceRefresh: forceRefresh);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    Future<List<FanDubAnime>?> loadFanDub() async {
+      try {
+        return await widget.supabase.fetchFanDubList(forceRefresh: forceRefresh);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    Future<List<WatchHistoryItem>?> loadHistory() async {
+      try {
+        return await widget.supabase.loadWatchHistory();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    Future<AuthSession?> loadSession() async {
+      try {
+        return await widget.supabase.getSession();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final results = await Future.wait<dynamic>([
+      loadAnime(),
+      loadLikes(),
+      loadFanDub(),
+      loadHistory(),
+      loadSession(),
+    ]);
+    if (!mounted) return;
+
+    final anime = results[0] as List<AnimeItem>?;
+    final likes = results[1] as LikeSnapshot?;
+    final fanDub = results[2] as List<FanDubAnime>?;
+    final history = results[3] as List<WatchHistoryItem>?;
+    final session = results[4] as AuthSession?;
+
+    setState(() {
+      if (anime != null) {
+        _animeList = anime;
+        _error = null;
+      }
+      if (likes != null) {
         _likeCounts = likes.counts;
         _likedIds = likes.likedIds;
-        _fanDubList = results[2] as List<FanDubAnime>;
-        _watchHistory = results[3] as List<WatchHistoryItem>;
-        _session = results[4] as AuthSession?;
-        _sessionNotifier.value = _session;
-        _loading = false;
-        _loadingFanDub = false;
-        _initialDataReady = true;
-      });
-      if (!_splashVisible && _pendingNotifTap != null) {
-        final pending = _pendingNotifTap!;
-        _pendingNotifTap = null;
-        _onNotificationTapped(pending);
       }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-        _loadingFanDub = false;
-        _initialDataReady = true;
+      if (fanDub != null) {
+        _fanDubList = fanDub;
+      }
+      if (history != null) {
+        _watchHistory = history;
+      }
+      _session = session;
+      _sessionNotifier.value = _session;
+      _loading = false;
+      _loadingFanDub = false;
+      _initialDataReady = true;
+    });
+
+    if (!_splashVisible && _pendingNotifTap != null) {
+      final pending = _pendingNotifTap!;
+      _pendingNotifTap = null;
+      _onNotificationTapped(pending);
+    }
+
+    // If initial open used cached data or returned empty, automatically fetch fresh data
+    // in the background so users never have to pull-to-refresh manually on startup.
+    if (!forceRefresh && (widget.supabase.lastLoadUsedCache || _animeList.isEmpty)) {
+      Future<void>.microtask(() {
+        if (mounted) _loadAll(forceRefresh: true);
       });
     }
   }

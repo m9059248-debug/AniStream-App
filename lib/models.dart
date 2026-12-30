@@ -563,6 +563,51 @@ class AuthSession {
   }
 }
 
+/// Summary of a registered/logged-in user visible strictly to the owner account.
+class RegisteredUserSummary {
+  const RegisteredUserSummary({
+    required this.id,
+    required this.name,
+    this.avatarUrl = '',
+    this.updatedAt = '',
+  });
+
+  final String id;
+  final String name;
+  final String avatarUrl;
+  final String updatedAt;
+
+  String get relativeTime {
+    final dt = DateTime.tryParse(updatedAt)?.toLocal();
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 60) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 30) return '${diff.inDays}d ago';
+    return '${dt.day}/${dt.month}/${dt.year}';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'avatar_url': avatarUrl,
+        'updated_at': updatedAt,
+      };
+
+  static RegisteredUserSummary fromJson(Map<String, dynamic> json) {
+    final rawAvatar = (json['avatar_url'] ?? '').toString().trim();
+    return RegisteredUserSummary(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? 'Anime Fan').toString().trim().isEmpty
+          ? 'Anime Fan'
+          : (json['name'] ?? 'Anime Fan').toString().trim(),
+      avatarUrl: rawAvatar.isNotEmpty ? normalizeAvatarDisplayUrl(rawAvatar) : '',
+      updatedAt: (json['updated_at'] ?? '').toString(),
+    );
+  }
+}
+
 /// Real live app analytics aggregated from Supabase & GitHub Releases API.
 class OwnerReport {
   const OwnerReport({
@@ -585,6 +630,7 @@ class OwnerReport {
     required this.uniqueWatchers,
     required this.totalRegisteredUsers,
     required this.topLikedAnime,
+    this.recentUsers = const [],
     this.downloadsStatus = 'live',
     this.downloadsError,
     this.usedCache = false,
@@ -609,6 +655,7 @@ class OwnerReport {
   final int uniqueWatchers;
   final int totalRegisteredUsers;
   final List<({String animeId, int likes})> topLikedAnime;
+  final List<RegisteredUserSummary> recentUsers;
 
   /// One of: `live`, `cached`, `rate_limited`, `error`.
   final String downloadsStatus;
@@ -651,6 +698,7 @@ class OwnerReport {
         'top_liked_anime': topLikedAnime
             .map((e) => {'anime_id': e.animeId, 'likes': e.likes})
             .toList(),
+        'recent_users': recentUsers.map((u) => u.toJson()).toList(),
       };
 
   static OwnerReport? fromJson(
@@ -690,6 +738,12 @@ class OwnerReport {
         .map((r) => CommentItem.fromJson(r, supabaseUrl))
         .toList();
 
+    final rawUsers = (json['recent_users'] as List?) ?? const [];
+    final users = rawUsers
+        .whereType<Map<String, dynamic>>()
+        .map(RegisteredUserSummary.fromJson)
+        .toList();
+
     return OwnerReport(
       generatedAt: dt,
       totalDownloads: readInt('total_downloads'),
@@ -710,6 +764,7 @@ class OwnerReport {
       uniqueWatchers: readInt('unique_watchers'),
       totalRegisteredUsers: readInt('total_registered_users'),
       topLikedAnime: top,
+      recentUsers: users,
       downloadsStatus: usedCache ? 'cached' : 'live',
       usedCache: usedCache,
     );
