@@ -43,7 +43,9 @@ class WatchScreen extends StatefulWidget {
 }
 
 class _WatchScreenState extends State<WatchScreen> {
+  static const int _episodesPerPage = 12;
   late int _episodeIndex;
+  late int _episodePage;
   int _sourceIndex = 0;
   bool _isFullscreen = false;
   AniPlayerController? _playerController;
@@ -61,6 +63,7 @@ class _WatchScreenState extends State<WatchScreen> {
   void initState() {
     super.initState();
     _episodeIndex = widget.initialIndex.clamp(0, widget.episodes.length - 1);
+    _episodePage = _episodeIndex ~/ _episodesPerPage;
     DownloadService.instance.init();
     DownloadService.instance.addFeedbackListener(_onDownloadFeedback);
     _recordHistory();
@@ -790,59 +793,321 @@ class _WatchScreenState extends State<WatchScreen> {
                   ],
 
                   const SizedBox(height: 18),
-                  Text(
-                    'All Episodes (${widget.episodes.length})',
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: () {
+                  Builder(
+                    builder: (_) {
+                      final totalEps = widget.episodes.length;
+                      final totalPages =
+                          (totalEps + _episodesPerPage - 1) ~/ _episodesPerPage;
+                      final safePage = totalPages <= 0
+                          ? 0
+                          : _episodePage.clamp(0, totalPages - 1);
+                      final startIdx = safePage * _episodesPerPage;
+                      final endIdx = (startIdx + _episodesPerPage).clamp(0, totalEps);
                       final hasMultiSeason = widget.episodes
                               .map((e) => e.seasonNumber)
                               .toSet()
                               .length >
                           1;
-                      return List.generate(widget.episodes.length, (i) {
-                        final ep = widget.episodes[i];
-                        final active = i == _episodeIndex;
-                        final label = hasMultiSeason
-                            ? 'S${ep.seasonNumber} E${ep.episodeNumber}'
-                            : '${ep.episodeNumber}';
-                        return GestureDetector(
-                          onTap: () => _selectEpisode(i),
-                          child: Container(
-                            width: hasMultiSeason ? 72 : 54,
-                            height: 42,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? const Color(AppConfig.accent)
-                                  : card,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'All Episodes ($totalEps)',
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              if (totalPages > 1)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: card,
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(color: line),
+                                  ),
+                                  child: Text(
+                                    'Page ${safePage + 1} / $totalPages',
+                                    style: TextStyle(
+                                      color: muted,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (totalPages > 1) ...[
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              height: 34,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: totalPages,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 7),
+                                itemBuilder: (_, p) {
+                                  final pStart = p * _episodesPerPage + 1;
+                                  final pEnd =
+                                      ((p + 1) * _episodesPerPage).clamp(1, totalEps);
+                                  final selected = p == safePage;
+                                  return GestureDetector(
+                                    onTap: () => setState(() => _episodePage = p),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? const Color(AppConfig.accent)
+                                            : card,
+                                        borderRadius: BorderRadius.circular(99),
+                                        border: Border.all(
+                                          color: selected
+                                              ? const Color(AppConfig.accent)
+                                              : line,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '$pStart–$pEnd',
+                                        style: TextStyle(
+                                          color: selected
+                                              ? Colors.white
+                                              : textColor,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          ...List.generate(endIdx - startIdx, (offset) {
+                            final i = startIdx + offset;
+                            final ep = widget.episodes[i];
+                            final active = i == _episodeIndex;
+                            final epLabel = hasMultiSeason
+                                ? 'Season ${ep.seasonNumber} · Episode ${ep.episodeNumber}'
+                                : 'Episode ${ep.episodeNumber}';
+                            final badgeText = hasMultiSeason
+                                ? 'S${ep.seasonNumber} E${ep.episodeNumber}'
+                                : 'EP ${ep.episodeNumber}';
+                            final cleanTitle = ep.title.trim();
+                            final showSubTitle = cleanTitle.isNotEmpty &&
+                                cleanTitle != '${ep.episodeNumber}' &&
+                                cleanTitle.toLowerCase() !=
+                                    'episode ${ep.episodeNumber}';
+
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 9),
+                              child: Material(
                                 color: active
                                     ? const Color(AppConfig.accent)
-                                    : line,
+                                        .withValues(alpha: isDark ? 0.16 : 0.10)
+                                    : card,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                    color: active
+                                        ? const Color(AppConfig.accent)
+                                            .withValues(alpha: 0.7)
+                                        : line,
+                                    width: active ? 1.2 : 1,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () => _selectEpisode(i),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Row(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          child: SizedBox(
+                                            width: 108,
+                                            height: 62,
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                if (widget
+                                                    .anime.thumbnailUrl.isNotEmpty)
+                                                  Image.network(
+                                                    widget.anime.thumbnailUrl,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (_, _, _) =>
+                                                        const ColoredBox(
+                                                      color: Color(
+                                                        AppConfig.surface2Dark,
+                                                      ),
+                                                      child: Icon(
+                                                        Icons.movie_rounded,
+                                                        color: Colors.white38,
+                                                      ),
+                                                    ),
+                                                  )
+                                                else
+                                                  const ColoredBox(
+                                                    color: Color(
+                                                      AppConfig.surface2Dark,
+                                                    ),
+                                                    child: Icon(
+                                                      Icons.movie_rounded,
+                                                      color: Colors.white38,
+                                                    ),
+                                                  ),
+                                                Positioned(
+                                                  right: 4,
+                                                  bottom: 4,
+                                                  child: Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 1.5,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.black
+                                                          .withValues(
+                                                        alpha: 0.75,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        4,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      active
+                                                          ? 'PLAYING'
+                                                          : badgeText,
+                                                      style: TextStyle(
+                                                        color: active
+                                                            ? const Color(
+                                                                AppConfig
+                                                                    .accent2,
+                                                              )
+                                                            : Colors.white,
+                                                        fontSize: 9.2,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                epLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: active
+                                                      ? const Color(
+                                                          AppConfig.accent2,
+                                                        )
+                                                      : textColor,
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                showSubTitle
+                                                    ? cleanTitle
+                                                    : '${ep.sources.length} server${ep.sources.length == 1 ? '' : 's'} available',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: muted,
+                                                  fontSize: 11.6,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(
+                                          active
+                                              ? Icons.equalizer_rounded
+                                              : Icons
+                                                  .play_circle_outline_rounded,
+                                          color: active
+                                              ? const Color(AppConfig.accent)
+                                              : muted,
+                                          size: 24,
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
+                            );
+                          }),
+                          if (totalPages > 1) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: GlassButton(
+                                    label: 'Prev Page',
+                                    icon: Icons.chevron_left_rounded,
+                                    expand: true,
+                                    fontSize: 12.2,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 9,
+                                    ),
+                                    onPressed: safePage > 0
+                                        ? () => setState(
+                                              () => _episodePage = safePage - 1,
+                                            )
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: GlassButton(
+                                    label: 'Next Page',
+                                    icon: Icons.chevron_right_rounded,
+                                    expand: true,
+                                    fontSize: 12.2,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 9,
+                                    ),
+                                    onPressed: safePage < totalPages - 1
+                                        ? () => setState(
+                                              () => _episodePage = safePage + 1,
+                                            )
+                                        : null,
+                                  ),
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              label,
-                              style: TextStyle(
-                                color: active ? Colors.white : textColor,
-                                fontWeight: FontWeight.w800,
-                                fontSize: hasMultiSeason ? 12.2 : 13.5,
-                              ),
-                            ),
-                          ),
-                        );
-                      });
-                    }(),
+                          ],
+                        ],
+                      );
+                    },
                   ),
 
                   if (widget.allAnime.isNotEmpty) ...[
